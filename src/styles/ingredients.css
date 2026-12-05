@@ -1,0 +1,13 @@
+/* EATS RIA Step 24 — Testing-only ingredient availability manager */
+.eatsria-ingredient-manager { border: 1px solid #ecd4dc; background: #fffafc; border-radius: 18px; padding: 24px; margin: 10px 0 28px; display: grid; gap: 18px; }
+.eatsria-ingredient-manager h3 { margin: 6px 0; font-size: 1.35rem; color: #713b4c; }
+.eatsria-ingredient-manager p { margin: 4px 0; line-height: 1.5; }
+.eatsria-ingredient-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.eatsria-ingredient-grid fieldset { min-width:0; display: grid; gap: 8px; background: #fff; border: 1px solid #ead7df; border-radius: 12px; padding: 16px; }
+.eatsria-ingredient-grid legend { font-weight: 700; color: #713b4c; padding: 0 6px; }
+.eatsria-ingredient-grid label { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px solid #f4e6eb; }
+.eatsria-ingredient-grid label:last-child { border-bottom:0; }
+.eatsria-ingredient-grid label span { display: grid; gap: 3px; font-weight: 600; }
+.eatsria-ingredient-grid label small { color: #876c76; font-size: .75rem; font-weight: 400; }
+.eatsria-ingredient-grid input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 20px; accent-color: #a75472; cursor:pointer; }
+@media(max-width:700px) { .eatsria-ingredient-manager { padding: 16px; } .eatsria-ingredient-grid { grid-template-columns: 1fr; } }

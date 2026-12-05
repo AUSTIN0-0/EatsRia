@@ -1,0 +1,4 @@
+[functions.make-server-ace761ff]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/make-server-ace761ff/index.tsx"

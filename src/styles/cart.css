@@ -1,0 +1,93 @@
+/* EATS_RIA_STEP23_CART_QA_PATCH: cart-only layout and typography */
+.page-main.cart-page {
+  padding-top: clamp(18px, 2.4vw, 34px) !important;
+}
+.cart-page .cart-page-heading {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  margin-bottom: 20px !important;
+}
+.cart-page .cart-page-heading .eyebrow {
+  display: block !important;
+  margin-top: 0 !important;
+  margin-bottom: 7px !important;
+  font-size: 0.74rem !important;
+}
+.cart-page .cart-page-heading h1 {
+  font-size: clamp(1.7rem, 2.5vw, 2.3rem) !important;
+  line-height: 1.15 !important;
+  margin: 0 0 8px !important;
+}
+.cart-page .cart-page-heading p {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+.cart-page .cart-page-layout { margin-top: 0 !important; }
+.cart-page .cart-product-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 5px !important;
+  min-width: 0;
+  text-align: left;
+}
+.cart-page .cart-product-copy .product-category {
+  display: block !important;
+  width: 100%;
+  margin: 0 !important;
+  font-size: 0.68rem !important;
+  line-height: 1.35;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  order: 0;
+}
+.cart-page .cart-product-copy .cart-product-link {
+  display: block !important;
+  width: auto;
+  max-width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+  order: 1;
+}
+.cart-page .cart-product-copy .cart-product-link h2 {
+  font-size: clamp(1.05rem, 1.5vw, 1.22rem) !important;
+  line-height: 1.22 !important;
+  margin: 0 !important;
+  white-space: normal !important;
+}
+.cart-page .cart-product-copy .cart-cake-description {
+  display: block !important;
+  width: 100%;
+  margin: 0 !important;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  order: 2;
+}
+.cart-page .cart-product-copy .cart-product-details {
+  display: block !important;
+  width: 100%;
+  margin: 0 0 3px !important;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  opacity: 0.84;
+  order: 3;
+}
+.cart-page .cart-product-copy .cart-remove {
+  display: inline-flex !important;
+  margin-top: 6px !important;
+  order: 4;
+}
+@media (max-width: 720px) {
+  .page-main.cart-page { padding-top: 16px !important; }
+  .cart-page .cart-page-heading { margin-bottom: 15px !important; }
+  .cart-page .cart-page-heading h1 { font-size: 1.65rem !important; }
+}
+
+/* EATS_RIA_STEP23D_STRICT_ACCESS_FIX — UI cues only; React blocks actions. */
+.eatsria-shopping-locked .product-actions .btn,
+.eatsria-shopping-locked .product-purchase-actions .btn {
+  opacity: 0.6 !important;
+  cursor: not-allowed !important;
+}
