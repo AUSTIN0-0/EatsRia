@@ -5,7 +5,7 @@
  * The anon key is public by design. NEVER put a service_role key in this file.
  */
 export const projectId = "pvdkydzahahzqtdlpvoc"
-export const publicAnonKey = "PASTE_YOUR_ANON_KEY_HERE"
+export const publicAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB2ZGt5ZHphaGFoenF0ZGxwdm9jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NjQ5MTYsImV4cCI6MjExMTU0MDkxNn0.pSckczFw7ZzL-CWBbg-vSEQgAG3fm0FZM8lXkPjeBEA"
 
 if (publicAnonKey.startsWith("PASTE_")) {
   throw new Error(
