@@ -92,7 +92,21 @@ export async function signIn(email: string, password: string) {
     email,
     password,
   })
-  if (error) throw error
+  if (error) {
+    const message = error.message.toLowerCase()
+    if (
+      message.includes("invalid login credentials") ||
+      message.includes("invalid password") ||
+      message.includes("email not confirmed")
+    ) {
+      throw new Error(
+        message.includes("email not confirmed")
+          ? "Please verify your email address before logging in."
+          : "Email or password is incorrect.",
+      )
+    }
+    throw error
+  }
   const authenticated = data.user ? customerProfileFromUser(data.user) : null
   const hasAdminClaim = data.user?.app_metadata.role === "ADMIN"
   let result: { profile: AccountProfile }

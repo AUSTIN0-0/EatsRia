@@ -233,7 +233,7 @@ export function AuthModal({
                   address: signupAddress,
                   termsAccepted: terms,
                 })
-                setAuthMessage("Account created successfully. Please log in.")
+                setAuthMessage("Account created successfully. Please verify your email before logging in.")
                 switchMode("login")
               } catch (error) {
                 setAuthError(

@@ -466,15 +466,21 @@ export function registerRelationalRoutes(
       return c.json({ error: "Valid terms acceptance and password are required." }, 400);
     }
     const email = String(data.email).trim().toLowerCase();
-    const created = await client().auth.admin.createUser({
+    const created = await client().auth.signUp({
       email,
       password: String(data.password),
-      email_confirm: true,
-      user_metadata: { full_name: data.fullName, contact: data.contact },
-      app_metadata: { role: "CUSTOMER" },
+      options: {
+        data: { full_name: data.fullName, contact: data.contact, role: "CUSTOMER" },
+      },
     });
     if (created.error || !created.data.user) {
       return databaseError(c, created.error, "Account could not be created.", 400);
+    }
+    if (created.data.user.email_confirmed_at) {
+      await client().auth.admin.deleteUser(created.data.user.id);
+      return c.json({
+        error: "Email verification must be enabled before accounts can be created.",
+      }, 400);
     }
     const userId = created.data.user.id;
     const now = new Date().toISOString();

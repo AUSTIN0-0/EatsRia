@@ -223,16 +223,22 @@ app.post(`${PREFIX}/auth/signup`, async (c) => {
   if (String(data.password).length < 8) return c.json({ error: "Password must contain at least 8 characters." }, 400);
 
   const email = String(data.email).trim().toLowerCase();
-  const { data: created, error } = await adminClient().auth.admin.createUser({
+  const { data: created, error } = await adminClient().auth.signUp({
     email,
     password: String(data.password),
-    email_confirm: true,
-    user_metadata: { full_name: data.fullName, contact: data.contact },
-    app_metadata: { role: "CUSTOMER" },
+    options: {
+      data: { full_name: data.fullName, contact: data.contact, role: "CUSTOMER" },
+    },
   });
   if (error || !created.user) {
     const duplicate = error?.message.toLowerCase().includes("already");
     return c.json({ error: duplicate ? "An account with this email already exists." : error?.message }, 400);
+  }
+  if (created.user.email_confirmed_at) {
+    await adminClient().auth.admin.deleteUser(created.user.id);
+    return c.json({
+      error: "Email verification must be enabled before accounts can be created.",
+    }, 400);
   }
 
   const now = new Date().toISOString();
