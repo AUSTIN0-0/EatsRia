@@ -15,6 +15,7 @@ import { contactErrorMessage, isValidContact, readStoredArray } from "../utils/h
 
 export type AdminDashboardProps = {
   onLogout: () => void
+  workspaceRole?: "ADMIN" | "STAFF"
   orders: Order[]
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>
   catalog: Product[]
@@ -30,6 +31,7 @@ export type AdminDashboardProps = {
 
 export function useAdminDashboard({
   onLogout,
+  workspaceRole = "ADMIN",
   orders,
   setOrders,
   catalog,
@@ -43,16 +45,16 @@ export function useAdminDashboard({
   developmentPreview,
 }: AdminDashboardProps) {
   const sectionRoutes: Record<string, string> = {
-    dashboard: "Dashboard",
+    dashboard: "Business and Sales Analytics",
+    analytics: "Business and Sales Analytics",
     products: "Products",
     categories: "Categories",
     orders: "Orders",
     "order-status": "Order Status",
-    customers: "Customers",
+    customers: "Customer Management",
     reviews: "Reviews",
     payments: "Payments",
-    analytics: "Sales & Analytics",
-    settings: "Settings",
+    settings: "System Administrator",
   }
   const routeForSection: Record<string, string> = Object.fromEntries(
     Object.entries(sectionRoutes).map(([route, label]) => [label, route]),
@@ -61,17 +63,29 @@ export function useAdminDashboard({
     const hashMatch = window.location.hash.match(/^#\/admin(?:\/([^/?#]+))?/)
     const pathMatch = window.location.pathname.match(/\/admin(?:\/([^/?#]+))?\/?$/)
     const route = hashMatch?.[1] || pathMatch?.[1] || "dashboard"
-    return sectionRoutes[route] || "Dashboard"
+    const resolved = sectionRoutes[route] || "Dashboard"
+    if (workspaceRole === "STAFF" && ["Customer Management", "System Administrator", "Business and Sales Analytics"].includes(resolved)) {
+      return "Orders"
+    }
+    if (workspaceRole === "ADMIN" && ![
+      "Business and Sales Analytics",
+      "Customer Management",
+      "System Administrator",
+    ].includes(resolved)) {
+      return "Business and Sales Analytics"
+    }
+    return resolved
   }
   const [section, setSection] = useState(sectionFromLocation)
+  const [analyticsRange, setAnalyticsRange] = useState<"today" | "week" | "month" | "year" | "custom">("month")
+  const [analyticsStart, setAnalyticsStart] = useState("")
+  const [analyticsEnd, setAnalyticsEnd] = useState("")
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>({
-    OVERVIEW: true,
-    "INVENTORY MANAGEMENT": true,
-    "ORDER MANAGEMENT": true,
+    "BUSINESS ANALYTICS": true,
+    OPERATIONS: true,
     "CUSTOMER MANAGEMENT": true,
-    "FINANCIAL MANAGEMENT": true,
     "SYSTEM ADMINISTRATION": true,
   })
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -311,38 +325,22 @@ export function useAdminDashboard({
     notes: "",
   })
   const [manualItems, setManualItems] = useState<CartItem[]>([])
-  const adminGroups: [string, [string, IconName][]][] = [
-    ["OVERVIEW", [["Dashboard", "chart"]]],
-    [
-      "INVENTORY MANAGEMENT",
-      [
-        ["Products", "cake"],
-        ["Categories", "sparkle"],
-      ],
-    ],
-    [
-      "ORDER MANAGEMENT",
-      [
-        ["Orders", "bag"],
-        ["Order Status", "truck"],
-      ],
-    ],
-    [
-      "CUSTOMER MANAGEMENT",
-      [
-        ["Customers", "user"],
-        ["Reviews", "star"],
-      ],
-    ],
-    [
-      "FINANCIAL MANAGEMENT",
-      [
-        ["Payments", "check"],
-        ["Sales & Analytics", "chart"],
-      ],
-    ],
-    ["SYSTEM ADMINISTRATION", [["Settings", "user"]]],
-  ]
+  const adminGroups: [string, [string, IconName][]][] = workspaceRole === "STAFF"
+    ? [
+        ["OPERATIONS", [
+          ["Orders", "bag"],
+          ["Order Status", "truck"],
+          ["Products", "cake"],
+          ["Categories", "sparkle"],
+          ["Payments", "check"],
+          ["Reviews", "star"],
+        ]],
+      ]
+    : [
+        ["", [["Business and Sales Analytics", "chart"]]],
+        ["", [["Customer Management", "user"]]],
+        ["", [["System Administrator", "user"]]],
+      ]
   const adminSections = adminGroups.flatMap(([, items]) => items)
   useEffect(() => {
     if (developmentPreview) {
@@ -424,6 +422,113 @@ export function useAdminDashboard({
   const cancelledOrders = orders.filter((order) => order.status === "CANCELLED")
   const pendingOrders = orders.filter((order) => !["COMPLETED", "CANCELLED"].includes(order.status))
   const totalSales = completedOrders.reduce((sum, order) => sum + order.total, 0)
+  const orderDate = (order: Order) => {
+    const raw = order.createdAt || order.date
+    const parsed = new Date(raw)
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+  const now = new Date()
+  now.setHours(23, 59, 59, 999)
+  let analyticsStartDate: Date
+  let analyticsEndDate = new Date(now)
+  if (analyticsRange === "today") {
+    analyticsStartDate = new Date(now)
+    analyticsStartDate.setHours(0, 0, 0, 0)
+  } else if (analyticsRange === "week") {
+    analyticsStartDate = new Date(now)
+    analyticsStartDate.setHours(0, 0, 0, 0)
+    analyticsStartDate.setDate(analyticsStartDate.getDate() - 6)
+  } else if (analyticsRange === "year") {
+    analyticsStartDate = new Date(now.getFullYear(), 0, 1)
+  } else if (analyticsRange === "custom" && analyticsStart && analyticsEnd) {
+    analyticsStartDate = new Date(`${analyticsStart}T00:00:00`)
+    analyticsEndDate = new Date(`${analyticsEnd}T23:59:59`)
+  } else {
+    analyticsStartDate = new Date(now.getFullYear(), now.getMonth(), 1)
+  }
+  const analyticsOrders = orders.filter((order) => {
+    const date = orderDate(order)
+    return date !== null && date >= analyticsStartDate && date <= analyticsEndDate
+  })
+  const analyticsCompleted = analyticsOrders.filter((order) => order.status === "COMPLETED")
+  const analyticsCancelled = analyticsOrders.filter((order) => order.status === "CANCELLED")
+  const analyticsPending = analyticsOrders.filter(
+    (order) => !["COMPLETED", "CANCELLED"].includes(order.status),
+  )
+  const analyticsSales = analyticsCompleted.reduce((sum, order) => sum + order.total, 0)
+  const averageOrderValue =
+    analyticsCompleted.length > 0 ? analyticsSales / analyticsCompleted.length : 0
+  const analyticsCustomerCount = new Set(
+    analyticsOrders.map((order) => (order.email || "").toLowerCase() || order.userId || order.id),
+  ).size
+  const bucketCount =
+    analyticsRange === "year"
+      ? 12
+      : Math.max(1, Math.min(31, Math.ceil(
+          (analyticsEndDate.getTime() - analyticsStartDate.getTime()) / 86400000,
+        ) + 1))
+  const salesTrend = Array.from({ length: bucketCount }, (_, index) => {
+    const bucketDate = new Date(analyticsStartDate)
+    if (analyticsRange === "year") {
+      bucketDate.setMonth(index, 1)
+      bucketDate.setHours(0, 0, 0, 0)
+      const total = analyticsCompleted
+        .filter((order) => {
+          const date = orderDate(order)
+          return date !== null &&
+            date.getFullYear() === bucketDate.getFullYear() &&
+            date.getMonth() === bucketDate.getMonth()
+        })
+        .reduce((sum, order) => sum + order.total, 0)
+      return { label: bucketDate.toLocaleDateString(undefined, { month: "short" }), total }
+    }
+    bucketDate.setDate(analyticsStartDate.getDate() + index)
+    bucketDate.setHours(0, 0, 0, 0)
+    const total = analyticsCompleted
+      .filter((order) => {
+        const date = orderDate(order)
+        return date !== null && date.toDateString() === bucketDate.toDateString()
+      })
+      .reduce((sum, order) => sum + order.total, 0)
+    return {
+      label: bucketDate.toLocaleDateString(undefined,
+        bucketCount <= 7 ? { weekday: "short" } : { month: "short", day: "numeric" }),
+      total,
+    }
+  })
+  const analyticsProductSales = catalog.map((product) => {
+    const quantity = analyticsOrders
+      .flatMap((order) => order.items)
+      .filter((item) => item.id === product.id)
+      .reduce((sum, item) => sum + item.quantity, 0)
+    const sales = analyticsCompleted
+      .flatMap((order) => order.items)
+      .filter((item) => item.id === product.id)
+      .reduce((sum, item) => sum + item.quantity * item.price, 0)
+    return { name: product.name, quantity, sales, category: product.category }
+  }).sort((a, b) => b.sales - a.sales)
+  const analyticsBestProduct = analyticsProductSales.find((item) => item.quantity > 0) || null
+  const analyticsCategorySales = [...new Set(catalog.map((product) => product.category))]
+    .map((category) => ({
+      category,
+      quantity: analyticsOrders.flatMap((order) => order.items)
+        .filter((item) => catalog.find((product) => product.id === item.id)?.category === category)
+        .reduce((sum, item) => sum + item.quantity, 0),
+      sales: analyticsCompleted.flatMap((order) => order.items)
+        .filter((item) => catalog.find((product) => product.id === item.id)?.category === category)
+        .reduce((sum, item) => sum + item.quantity * item.price, 0),
+    }))
+    .sort((a, b) => b.sales - a.sales)
+  const analyticsStatusDistribution = [
+    ["Completed", analyticsCompleted.length],
+    ["Pending", analyticsPending.length],
+    ["Cancelled", analyticsCancelled.length],
+  ] as [string, number][]
+  const analyticsPaymentDistribution = (["GCash", "Metrobank", "Maribank", "COD/COP"] as const)
+    .map((method) => ({
+      method,
+      count: analyticsOrders.filter((order) => order.paymentMethod === method).length,
+    }))
   const filteredOrders = orders.filter(
     (order) =>
       (orderFilter === "ALL" || order.status === orderFilter) &&
@@ -1000,9 +1105,26 @@ export function useAdminDashboard({
   }
 
   return {
+    workspaceRole,
     addManualItem,
     addOrderOpen,
     addProductOpen,
+    analyticsAverageOrderValue: averageOrderValue,
+    analyticsBestProduct,
+    analyticsCancelledCount: analyticsCancelled.length,
+    analyticsCategorySales,
+    analyticsCompletedCount: analyticsCompleted.length,
+    analyticsCustomerCount,
+    analyticsOrders,
+    analyticsPaymentDistribution,
+    analyticsPendingCount: analyticsPending.length,
+    analyticsProductSales,
+    analyticsRange,
+    analyticsSales,
+    analyticsStart,
+    analyticsEnd,
+    analyticsStatusDistribution,
+    salesTrend,
     adminGroups,
     adminNotice,
     adminOrderError,
@@ -1086,6 +1208,9 @@ export function useAdminDashboard({
     setAdminNotice,
     setAdminOrderError,
     setAdminSettings,
+    setAnalyticsRange,
+    setAnalyticsStart,
+    setAnalyticsEnd,
     setCatalog,
     setDeleteCustomerTarget,
     setDeleteOrderTarget,

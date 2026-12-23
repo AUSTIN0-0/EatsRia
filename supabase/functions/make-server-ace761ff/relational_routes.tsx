@@ -340,7 +340,9 @@ export function registerRelationalRoutes(
       const now = new Date().toISOString();
       const secureRole = data.user.app_metadata?.role === "ADMIN"
         ? "ADMIN"
-        : "CUSTOMER";
+        : data.user.app_metadata?.role === "STAFF"
+          ? "STAFF"
+          : "CUSTOMER";
       const insert = {
         user_id: data.user.id,
         role: secureRole,
@@ -366,17 +368,19 @@ export function registerRelationalRoutes(
       );
     }
     if (!profile.active) return { response: c.json({ error: "Account is inactive." }, 403) };
-    const secureRole = data.user.app_metadata?.role === "ADMIN"
-      ? "ADMIN"
+    const profileRole = profile.role === "ADMIN" || profile.role === "STAFF"
+      ? profile.role
       : "CUSTOMER";
-    if (profile.role !== secureRole) {
-      const result = await client().from("profiles")
-        .update({ role: secureRole })
-        .eq("user_id", data.user.id)
-        .select()
-        .single();
-      if (result.error) throw result.error;
-      profile = result.data;
+    if (data.user.app_metadata?.role !== profileRole) {
+      const appMetadata = {
+        ...(data.user.app_metadata || {}),
+        role: profileRole,
+      };
+      const roleResult = await client().auth.admin.updateUserById(data.user.id, {
+        app_metadata: appMetadata,
+      });
+      if (roleResult.error) throw roleResult.error;
+      data.user.app_metadata = appMetadata;
     }
     return { user: data.user, profile };
   };
@@ -404,6 +408,17 @@ export function registerRelationalRoutes(
     if (auth.profile.role !== "ADMIN") {
       return {
         response: c.json({ error: "Administrator access required." }, 403),
+      };
+    }
+    return auth;
+  };
+
+  const requireOperations = async (c: any) => {
+    const auth = await requireUser(c);
+    if ("response" in auth) return auth;
+    if (!["ADMIN", "STAFF"].includes(auth.profile.role)) {
+      return {
+        response: c.json({ error: "Operations access required." }, 403),
       };
     }
     return auth;
@@ -459,22 +474,55 @@ export function registerRelationalRoutes(
     if (missing.length) {
       return c.json({ error: `Required fields: ${missing.join(", ")}` }, 400);
     }
+    if (!validEmail(String(data.email || ""))) {
+      return c.json({ error: "Please enter a valid email address." }, 400);
+    }
     if (!validContact(data.contact)) {
       return c.json({ error: "Contact number must contain exactly 11 digits." }, 400);
     }
-    if (!data.termsAccepted || String(data.password).length < 8) {
-      return c.json({ error: "Valid terms acceptance and password are required." }, 400);
+    const password = String(data.password || "");
+    if (
+      !data.termsAccepted ||
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/[^A-Za-z0-9]/.test(password)
+    ) {
+      return c.json({ error: "Password must meet the account security requirements." }, 400);
+    }
+    if (
+      !/^[A-Za-zÀ-ÿ'’-]+(?:[ -][A-Za-zÀ-ÿ'’-]+)*$/.test(String(data.firstName || "").trim()) ||
+      !/^[A-Za-zÀ-ÿ'’-]+(?:[ -][A-Za-zÀ-ÿ'’-]+)*$/.test(String(data.lastName || "").trim()) ||
+      !data.houseNumber ||
+      !data.street ||
+      !data.barangay ||
+      !data.city
+    ) {
+      return c.json({ error: "Complete all required personal and address fields." }, 400);
     }
     const email = String(data.email).trim().toLowerCase();
     const created = await client().auth.signUp({
       email,
       password: String(data.password),
       options: {
-        data: { full_name: data.fullName, contact: data.contact, role: "CUSTOMER" },
+        data: {
+          first_name: data.firstName,
+          middle_initial: data.middleInitial,
+          last_name: data.lastName,
+          full_name: data.fullName,
+          contact: data.contact,
+          role: "CUSTOMER",
+        },
       },
     });
     if (created.error || !created.data.user) {
-      return databaseError(c, created.error, "Account could not be created.", 400);
+      const message = String(created.error?.message || "").toLowerCase();
+      if (message.includes("already") || message.includes("registered") || message.includes("exists")) {
+        return c.json({ error: "An account with this email address is already registered." }, 409);
+      }
+      if (message.includes("invalid email")) {
+        return c.json({ error: "Please enter a valid email address." }, 400);
+      }
+      return c.json({ error: "Account could not be created. Please check your details and try again." }, 400);
     }
     if (created.data.user.email_confirmed_at) {
       await client().auth.admin.deleteUser(created.data.user.id);
@@ -509,7 +557,12 @@ export function registerRelationalRoutes(
         label: "Home",
         full_name: profileInsert.full_name,
         contact: profileInsert.contact,
-        house: String(data.address),
+        house: [String(data.houseNumber || ""), String(data.buildingName || "")].filter(Boolean).join(", "),
+        street: String(data.street || ""),
+        barangay: String(data.barangay || ""),
+        city: String(data.city || ""),
+        province: "Metro Manila",
+        notes: String(data.address || ""),
         is_default: true,
       }),
       client().from("carts").insert({ user_id: userId }),
@@ -520,6 +573,51 @@ export function registerRelationalRoutes(
       return c.json({ error: "Account setup could not be completed." }, 503);
     }
     return c.json({ profile: profileResponse(profile.data) }, 201);
+  });
+
+  app.post(`${PREFIX}/admin/ai/analytics`, async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) return auth.response;
+    const data = await jsonBody(c);
+    const ollamaUrl = String(Deno.env.get("OLLAMA_URL") || "").replace(/\/$/, "");
+    const ollamaModel = String(Deno.env.get("OLLAMA_MODEL") || "llama3.2");
+    if (!ollamaUrl) {
+      return c.json({ error: "Ollama is not configured. Charts and database analytics remain available." }, 503);
+    }
+    const question = String(data.question || "").slice(0, 500);
+    const analytics = data.data && typeof data.data === "object" ? data.data : {};
+    const prompt =
+      "You are a business analytics assistant for EATS Ria. " +
+      "Use only the database-derived JSON below. Do not invent figures, customers, products, or trends. " +
+      "Explain the selected period, identify meaningful increases or decreases, best and slow products, " +
+      "busiest periods, payment/status patterns, and practical data-supported improvements. " +
+      "Keep the answer concise and actionable.\n\n" +
+      `Question: ${question || "Summarize the dashboard."}\n\n` +
+      `Analytics JSON: ${JSON.stringify(analytics).slice(0, 12000)}`;
+    try {
+      const response = await fetch(`${ollamaUrl}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: ollamaModel,
+          prompt,
+          stream: false,
+          options: { temperature: 0.2 },
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) {
+        return c.json({ error: "Ollama could not generate insights. Verify that the AI service is running." }, 503);
+      }
+      const result = await response.json();
+      const answer = String(result.response || "").trim();
+      if (!answer) {
+        return c.json({ error: "Ollama returned no insight. Please try again." }, 503);
+      }
+      return c.json({ answer });
+    } catch {
+      return c.json({ error: "Ollama is unavailable. Charts and database analytics remain available." }, 503);
+    }
   });
 
   app.get(`${PREFIX}/auth/me`, async (c) => {
@@ -728,7 +826,7 @@ export function registerRelationalRoutes(
     try {
       return c.json({
         orders: await loadOrders(
-          auth.profile.role === "ADMIN" ? undefined : auth.user.id,
+          ["ADMIN", "STAFF"].includes(auth.profile.role) ? undefined : auth.user.id,
         ),
       });
     } catch (error) {
@@ -1499,7 +1597,7 @@ export function registerRelationalRoutes(
   });
 
   app.get(`${PREFIX}/admin/reviews`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const result = await client().from("reviews")
       .select("*, profiles(full_name,email,photo_url), products(name,image_url)")
@@ -1518,7 +1616,7 @@ export function registerRelationalRoutes(
   });
 
   app.patch(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
     if (!["PUBLISHED", "HIDDEN"].includes(String(data.status))) {
@@ -1533,7 +1631,7 @@ export function registerRelationalRoutes(
   });
 
   app.delete(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const result = await client().from("reviews").delete()
       .eq("product_id", Number(c.req.param("productId")))
@@ -1545,7 +1643,7 @@ export function registerRelationalRoutes(
   // Only this admin-only route can approve pending orders. The PostgreSQL RPC
   // checks the admin again and commits payment verification plus order status atomically.
   app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
     if (Object.keys(data).some((field) => field !== "verifiedDownpaymentAmount")) {
@@ -1570,7 +1668,7 @@ export function registerRelationalRoutes(
   });
 
   app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
     const allowed = new Set([
@@ -1684,7 +1782,7 @@ export function registerRelationalRoutes(
   });
 
   app.delete(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     // V1.17C: Prevent irreversible order and payment-proof deletion.
     return c.json({ error: "Permanent order deletion is disabled." }, 403);
@@ -1718,7 +1816,7 @@ export function registerRelationalRoutes(
   });
 
   app.get(`${PREFIX}/admin/orders/:userId/:orderId/payment-proof`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const owned = await client().from("orders").select("id")
       .eq("id", c.req.param("orderId"))
@@ -1739,7 +1837,7 @@ export function registerRelationalRoutes(
 
   // STEP25: an admin must be authenticated to upload, change or delete an image.
   app.put(`${PREFIX}/admin/flavor-images/:flavor`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const flavor = decodeURIComponent(c.req.param("flavor"));
     const slug = FLAVOR_IMAGE_SLUGS[flavor];
@@ -1767,7 +1865,7 @@ export function registerRelationalRoutes(
   });
 
   app.delete(`${PREFIX}/admin/flavor-images/:flavor`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const slug = FLAVOR_IMAGE_SLUGS[decodeURIComponent(c.req.param("flavor"))];
     if (!slug) return c.json({ error: "Unknown flavor." }, 400);
@@ -1786,7 +1884,7 @@ export function registerRelationalRoutes(
   });
 
   app.put(`${PREFIX}/admin/options/availability`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
     if (!validateIngredientAvailability(data)) {
@@ -1801,7 +1899,7 @@ export function registerRelationalRoutes(
   });
 
   app.put(`${PREFIX}/admin/store`, async (c) => {
-    const auth = await requireAdmin(c);
+    const auth = await requireOperations(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
     if (data.categories && typeof data.categories === "object") {

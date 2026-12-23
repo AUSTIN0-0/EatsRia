@@ -133,6 +133,7 @@ export default function App() {
   const [notice, setNotice] = useState("")
   const [loading, setLoading] = useState(true)
   const adminAuthenticated = authRole === "ADMIN"
+  const staffAuthenticated = authRole === "STAFF"
   const developmentAdminPreview =
     import.meta.env.MODE === "development" && hasDevelopmentAdminSession()
   const customerAuthenticated = authRole === "CUSTOMER"
@@ -169,7 +170,7 @@ export default function App() {
   }
   const loadAuthenticatedData = async (authenticated: AccountProfile) => {
     applyAuthenticatedProfile(authenticated)
-    if (authenticated.role === "ADMIN") {
+    if (authenticated.role === "ADMIN" || authenticated.role === "STAFF") {
       const result = await apiRequest<{ orders: Order[] }>("/orders")
       setOrders(result.orders)
       return
@@ -198,19 +199,22 @@ export default function App() {
       const result = await apiRequest<{ profile: AccountProfile }>("/auth/me")
       authenticated = result.profile
     } catch (error) {
-      if (sessionProfile.role === "ADMIN") {
+      if (sessionProfile.role === "ADMIN" || sessionProfile.role === "STAFF") {
         await signOut()
         setAuthRole("GUEST")
         setAuthMode("login")
-        setNotice("Administrator access could not be verified by the backend.")
+        setNotice("Administrative access could not be verified by the backend.")
         return
       }
       backendWarning =
         error instanceof Error ? error.message : "Backend data is temporarily unavailable."
     }
     if (
-      (user.app_metadata.role === "ADMIN") !== (authenticated.role === "ADMIN") ||
-      (authenticated.role === "ADMIN" && !authenticated.active)
+      (
+        (user.app_metadata.role === "ADMIN") !== (authenticated.role === "ADMIN") ||
+        (user.app_metadata.role === "STAFF") !== (authenticated.role === "STAFF") ||
+        ((authenticated.role === "ADMIN" || authenticated.role === "STAFF") && !authenticated.active)
+      )
     ) {
       await signOut()
       setAuthRole("GUEST")
@@ -371,6 +375,9 @@ export default function App() {
       const requestedAdmin =
         /^#\/admin(?:\/|$)/.test(window.location.hash) ||
         /\/admin(?:\/|$)/.test(window.location.pathname)
+      const requestedStaff =
+        /^#\/staff(?:\/|$)/.test(window.location.hash) ||
+        /\/staff(?:\/|$)/.test(window.location.pathname)
       if (authReady && requestedAdmin && authRole !== "ADMIN") {
         if (authRole === "GUEST") {
           setAuthMode("login")
@@ -380,6 +387,17 @@ export default function App() {
         }
         setPageState("home")
         const safePath = window.location.pathname.replace(/\/admin\/?$/, "/")
+        window.history.replaceState(null, "", safePath + window.location.search)
+      }
+      if (authReady && requestedStaff && authRole !== "STAFF") {
+        if (authRole === "GUEST") {
+          setAuthMode("login")
+          setNotice("Log in with an authorized staff account.")
+        } else {
+          setNotice("Access Denied. Staff privileges are required.")
+        }
+        setPageState("home")
+        const safePath = window.location.pathname.replace(/\/staff\/?$/, "/")
         window.history.replaceState(null, "", safePath + window.location.search)
       }
     }
@@ -725,9 +743,10 @@ export default function App() {
       />
     ),
   }
-  if (adminAuthenticated) {
+  if (adminAuthenticated || staffAuthenticated) {
     return (
       <AdminDashboard
+        workspaceRole={adminAuthenticated ? "ADMIN" : "STAFF"}
         onLogout={() => {
           logoutSession()
           window.history.replaceState(null, "", window.location.pathname + window.location.search)
@@ -834,8 +853,8 @@ export default function App() {
           onSignup={async (payload) => {
             await signUp(payload)
           }}
-          onLogin={async (email, password, remember) => {
-            const result = await signIn(email, password)
+          onLogin={async (email, password, remember, loginRole) => {
+            const result = await signIn(email, password, loginRole)
             if (remember) localStorage.setItem("eats-ria-remember", "true")
             else localStorage.removeItem("eats-ria-remember")
             if ("localPreview" in result && result.localPreview) {
@@ -860,6 +879,15 @@ export default function App() {
                 backendWarning
                   ? `Administrator login successful. Some backend data is unavailable: ${backendWarning}`
                   : "Administrator login successful.",
+              )
+              return
+            }
+            if (result.profile.role === "STAFF") {
+              window.location.hash = "/staff"
+              setNotice(
+                backendWarning
+                  ? `Staff login successful. Some backend data is unavailable: ${backendWarning}`
+                  : "Staff login successful.",
               )
               return
             }

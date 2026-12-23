@@ -22,8 +22,14 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
       <div className="admin-panel-heading">
         <div>
           <span>System configuration</span>
-          <h2>EATS Ria Settings</h2>
+          <h2>System Administration Settings</h2>
         </div>
+      </div>
+      <div className="system-admin-status-grid">
+        <article><span>Access</span><strong>Administrator only</strong><small>Staff accounts cannot open this module</small></article>
+        <article><span>AI Analytics</span><strong>Ollama integration</strong><small>Configured through server environment variables</small></article>
+        <article><span>Audit Trail</span><strong>Order and account activity</strong><small>Database-backed operational records</small></article>
+        <article><span>Integrations</span><strong>Supabase</strong><small>Authentication, database, and storage</small></article>
       </div>
       <fieldset className="admin-photo-settings">
         <legend>Photos & Branding</legend>

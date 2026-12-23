@@ -15,7 +15,7 @@ $$;
 
 create table if not exists public.profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  role text not null check (role in ('CUSTOMER', 'ADMIN')),
+  role text not null check (role in ('CUSTOMER', 'STAFF', 'ADMIN')),
   email text not null,
   full_name text not null,
   contact text not null default '',
