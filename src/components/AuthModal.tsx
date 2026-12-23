@@ -3,6 +3,31 @@ import { setRecoveredPassword, sendPasswordReset, signInWithGoogle } from "../li
 import { Button, Icon } from "./ui"
 import { contactErrorMessage, isValidContact, sanitizeContact } from "../utils/helpers"
 
+const cities = [
+  "Pateros", "Taguig", "Pasig", "Makati", "Mandaluyong", "Pasay",
+  "Parañaque", "Manila", "Quezon City", "San Juan", "Marikina",
+  "Caloocan", "Malabon", "Valenzuela", "Las Piñas", "Muntinlupa",
+] as const
+
+const barangaysByCity: Record<string, string[]> = {
+  Pateros: ["Aguho", "Martires Delia", "Poblacion", "San Pedro", "San Roque", "Santa Ana", "Santo Rosario-Kanluran", "Santo Rosario-Silangan", "Tabacalera", "Tandang Sora"],
+  Taguig: ["Bagumbayan", "Bambang", "Calzada", "Central Bicutan", "Central Signal Village", "Fort Bonifacio", "Hagonoy", "Ibayo-Tipas", "Katuparan", "Lower Bicutan", "Maharlika Village", "New Lower Bicutan", "North Daang Hari", "North Signal Village", "Palingon", "Pinagsama", "San Miguel", "Santa Ana", "South Daang Hari", "South Signal Village", "Tuktukan", "Upper Bicutan", "Ususan", "Wawa", "Western Bicutan"],
+  Pasig: ["Bagong Ilog", "Dela Paz", "Kapitolyo", "Manggahan", "Maybunga", "Oranbo", "Pinagbuhatan", "Pineda", "Rosario", "San Antonio", "San Joaquin", "Santolan", "Santa Lucia", "Ugong"],
+  Makati: ["Bangkal", "Bel-Air", "Carmona", "Olympia", "Palanan", "Pio del Pilar", "Poblacion", "San Antonio", "San Isidro", "San Lorenzo", "Santa Cruz", "Tejeros", "Urdaneta", "Valenzuela"],
+  Mandaluyong: ["Barangka Drive", "Barangka Ibaba", "Barangka Ilaya", "Buayang Bato", "Burol", "Hagdang Bato Libis", "Hulo", "Mauway", "Plainview", "Pleasant Hills", "San Jose", "Wack-Wack"],
+  Pasay: ["Barangay 1", "Barangay 2", "Barangay 3", "Barangay 4", "Barangay 5", "Barangay 6", "Barangay 7", "Barangay 8", "Barangay 9", "Barangay 10", "Maricaban", "Malibay", "San Roque", "Santa Clara", "Santo Niño", "Sunvalley", "Tramo", "Villamor"],
+  "Parañaque": ["Baclaran", "BF Homes", "Don Bosco", "La Huerta", "Merville", "Moonwalk", "San Antonio", "San Dionisio", "San Isidro", "San Martin de Porres", "Santo Niño", "Sun Valley", "Tambo", "Vitalez"],
+  Manila: ["Binondo", "Ermita", "Intramuros", "Malate", "Paco", "Pandacan", "Port Area", "Quiapo", "Sampaloc", "San Andres", "San Miguel", "San Nicolas", "Santa Ana", "Santa Cruz", "Tondo"],
+  "Quezon City": ["Alicia", "Bagong Pag-asa", "Batasan Hills", "Commonwealth", "Cubao", "Diliman", "Fairview", "Holy Spirit", "Kamuning", "Matandang Balara", "Project 6", "Project 8", "San Bartolome", "Sikatuna Village", "Tandang Sora", "Talipapa", "UP Campus", "UP Village"],
+  "San Juan": ["Balong-Bato", "Batis", "Ermitano", "Greenhills", "Halo-halo", "Kabayanan", "Little Baguio", "Maytunas", "Pasadeña", "Pedro Cruz", "Progreso", "Rivera", "Salapan", "San Perfecto", "Santa Lucia", "West Crame"],
+  Marikina: ["Concepcion Uno", "Concepcion Dos", "Fortune", "Industrial Valley", "Malanday", "Marikina Heights", "Nangka", "Parang", "San Roque", "Santa Elena", "Santo Niño", "Tañong", "Tumana"],
+  Caloocan: ["Bagong Barrio", "Bagong Silang", "Camarin", "Deparo", "Kaunlaran", "Maypajo", "Sangandaan", "Tala", "Monumento", "Grace Park", "Bagumbong", "Amparo"],
+  Malabon: ["Acacia", "Concepcion", "Dampalit", "Flores", "Hulong Duhat", "Muzon", "Panghulo", "Potrero", "San Agustin", "Santolan", "Tonsuya", "Tinajeros"],
+  Valenzuela: ["Arkong Bato", "Bagbaguin", "Bignay", "Canumay East", "Canumay West", "Dalandanan", "Gen. T. de Leon", "Karuhatan", "Mabolo", "Malinta", "Mapulang Lupa", "Marulas", "Maysan", "Parada", "Paso de Blas", "Poblacion", "Pulo", "Punturin", "Tagalag", "Ugong"],
+  "Las Piñas": ["Almanza Uno", "Almanza Dos", "BF International", "Daniel Fajardo", "Elias Aldana", "Ilaya", "Manuyo Uno", "Manuyo Dos", "Pamplona Uno", "Pamplona Dos", "Pulanglupa Uno", "Pulanglupa Dos", "Talon Uno", "Talon Dos", "Talon Tres", "Talon Kuatro", "Talon Cinco", "Zapote"],
+  Muntinlupa: ["Alabang", "Ayala Alabang", "Bayanan", "Buli", "Cupang", "Poblacion", "Putatan", "Sucat", "Tunasan"],
+}
+
 export function AuthModal({
   mode,
   close,
@@ -16,28 +41,50 @@ export function AuthModal({
   mode: "login" | "signup"
   close: () => void
   switchMode: (mode: "login" | "signup") => void
-  onLogin: (email: string, password: string, remember: boolean) => Promise<void>
+  onLogin: (
+    email: string,
+    password: string,
+    remember: boolean,
+    loginRole: "CUSTOMER" | "STAFF" | "ADMIN",
+  ) => Promise<void>
   onSignup: (payload: Record<string, unknown>) => Promise<void>
   recoveryMode: boolean
   finishRecovery: () => void
   continueAsGuest: () => void
 }) {
   const [showPassword, setShowPassword] = useState(false)
+  const [loginRole, setLoginRole] = useState<"CUSTOMER" | "STAFF" | "ADMIN">("CUSTOMER")
+  const [showLoginSelection, setShowLoginSelection] = useState(true)
   const [remember, setRemember] = useState(false)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
-  const [fullName, setFullName] = useState("")
+  const [firstName, setFirstName] = useState("")
+  const [middleInitial, setMiddleInitial] = useState("")
+  const [lastName, setLastName] = useState("")
   const [contact, setContact] = useState("")
   const [contactTouched, setContactTouched] = useState(false)
-  const [signupAddress, setSignupAddress] = useState("")
+  const [houseNumber, setHouseNumber] = useState("")
+  const [buildingName, setBuildingName] = useState("")
+  const [street, setStreet] = useState("")
+  const [barangay, setBarangay] = useState("")
+  const [city, setCity] = useState("")
   const [terms, setTerms] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [authError, setAuthError] = useState("")
   const [authMessage, setAuthMessage] = useState("")
   const [authView, setAuthView] = useState<"form" | "forgot" | "reset" | "reset-success">("form")
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null)
   const isLogin = mode === "login"
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  const validName = (value: string) => /^[A-Za-zÀ-ÿ'’-]+(?:[ -][A-Za-zÀ-ÿ'’-]+)*$/.test(value.trim())
+  const validMiddleInitial = !middleInitial || /^[A-Za-z]\.?$/.test(middleInitial.trim())
+  const passwordChecks = {
+    length: password.length >= 8,
+    uppercase: /[A-Z]/.test(password),
+    special: /[^A-Za-z0-9]/.test(password),
+  }
+  const passwordStrength = Object.values(passwordChecks).filter(Boolean).length
   useEffect(() => {
     if (recoveryMode) setAuthView("reset")
   }, [recoveryMode])
@@ -65,8 +112,8 @@ export function AuthModal({
               event.preventDefault()
               setAuthError("")
               if (authView === "reset") {
-                if (password.length < 8) {
-                  setAuthError("Password must contain at least 8 characters.")
+                if (!passwordChecks.length || !passwordChecks.uppercase || !passwordChecks.special) {
+                  setAuthError("Password must contain at least 8 characters, one uppercase letter, and one special character.")
                   return
                 }
                 if (password !== confirmPassword) {
@@ -144,6 +191,21 @@ export function AuthModal({
                     autoComplete="new-password"
                   />
                 </label>
+                <div className="password-strength" aria-live="polite">
+                  <div className="password-strength-bars">
+                    {[1, 2, 3].map((level) => (
+                      <span key={level} className={passwordStrength >= level ? `active level-${passwordStrength}` : ""} />
+                    ))}
+                  </div>
+                  <div className="password-strength-label">
+                    {password ? ["Weak", "Fair", "Strong"][passwordStrength - 1] || "Weak" : "Password strength"}
+                  </div>
+                  <ul>
+                    <li className={passwordChecks.length ? "met" : ""}>At least 8 characters</li>
+                    <li className={passwordChecks.uppercase ? "met" : ""}>One uppercase letter</li>
+                    <li className={passwordChecks.special ? "met" : ""}>One special character</li>
+                  </ul>
+                </div>
                 <Button type="submit">Update Password</Button>
               </>
             ) : (
@@ -176,7 +238,7 @@ export function AuthModal({
       className="overlay auth-overlay"
       onMouseDown={(e) => e.currentTarget === e.target && close()}
     >
-      <div className="auth-modal">
+      <div className={`auth-modal ${!isLogin ? "signup-modal" : ""}`}>
         <button className="modal-close" onClick={close} aria-label="Close">
           <Icon name="close" />
         </button>
@@ -192,6 +254,7 @@ export function AuthModal({
           className="auth-form"
           onSubmit={async (event) => {
             event.preventDefault()
+            if (submitting) return
             setAuthError("")
             setAuthMessage("")
             if (!validEmail) {
@@ -203,153 +266,346 @@ export function AuthModal({
               return
             }
             if (!isLogin) {
+              if (!validName(firstName)) {
+                setAuthError("Please enter a valid first name.")
+                return
+              }
+              if (!validMiddleInitial) {
+                setAuthError("Middle initial must be one letter with an optional period.")
+                return
+              }
+              if (!validName(lastName)) {
+                setAuthError("Please enter a valid last name.")
+                return
+              }
               if (!isValidContact(contact)) {
                 setContactTouched(true)
                 setAuthError(contactErrorMessage)
                 return
               }
-              if (!signupAddress.trim()) {
-                setAuthError("Please enter your complete delivery address.")
+              if (!houseNumber.trim() || !street.trim() || !barangay || !city) {
+                setAuthError("Complete the required house, street, barangay, and city fields.")
                 return
               }
               if (password !== confirmPassword) {
                 setAuthError("Passwords do not match.")
                 return
               }
-              if (password.length < 8) {
-                setAuthError("Password must contain at least 8 characters.")
+              if (!passwordChecks.length || !passwordChecks.uppercase || !passwordChecks.special) {
+                setAuthError("Password must meet all strength requirements.")
                 return
               }
               if (!terms) {
                 setAuthError("Please agree to the Terms and Conditions.")
                 return
               }
+              setSubmitting(true)
               try {
                 await onSignup({
                   email,
                   password,
-                  fullName,
+                  firstName: firstName.trim(),
+                  middleInitial: middleInitial.trim(),
+                  lastName: lastName.trim(),
+                  fullName: [firstName, middleInitial, lastName].filter(Boolean).join(" ").replace(/\s+/, " ").trim(),
                   contact,
-                  address: signupAddress,
+                  houseNumber: houseNumber.trim(),
+                  buildingName: buildingName.trim(),
+                  street: street.trim(),
+                  barangay,
+                  city,
+                  address: [houseNumber, buildingName, street, barangay, city].filter(Boolean).join(", "),
                   termsAccepted: terms,
                 })
                 setAuthMessage("Account created successfully. Please verify your email before logging in.")
                 switchMode("login")
+                setShowLoginSelection(false)
+                setLoginRole("CUSTOMER")
               } catch (error) {
                 setAuthError(
                   error instanceof Error ? error.message : "Your account could not be created.",
                 )
+              } finally {
+                setSubmitting(false)
               }
               return
             }
+            setSubmitting(true)
             try {
-              await onLogin(email, password, remember)
+              await onLogin(email, password, remember, loginRole)
             } catch (error) {
               setAuthError(
                 error instanceof Error ? error.message : "Email or password is incorrect.",
               )
+            } finally {
+              setSubmitting(false)
             }
           }}
         >
-          <span className="eyebrow">{isLogin ? "Welcome back" : "Join EATS Ria"}</span>
-          <h2>{isLogin ? "Log in to your account" : "Create your account"}</h2>
-          <p>
-            {isLogin
-              ? "Track orders and make your next celebration easier."
-              : "Save your details and keep every sweet order in one place."}
-          </p>
-          {!isLogin && (
-            <label>
-              Full name
-              <input
-                required
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                placeholder="Your full name"
-              />
-            </label>
-          )}
-          <label>
-            Email address
-            <input
-              required
-              type="email"
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value)
-                setAuthError("")
-              }}
-              placeholder="Enter email"
-            />
-          </label>
-          {!isLogin && (
-            <label>
-              Contact number
-              <input
-                className={contactTouched && !isValidContact(contact) ? "input-invalid" : ""}
-                required
-                inputMode="numeric"
-                maxLength={11}
-                value={contact}
-                onBlur={() => setContactTouched(true)}
-                onChange={(event) => {
-                  const nextContact = sanitizeContact(event.target.value)
-                  setContact(nextContact)
-                  if (isValidContact(nextContact)) {
-                    setContactTouched(false)
-                    if (authError === contactErrorMessage) setAuthError("")
-                  }
-                }}
-                placeholder="09XXXXXXXXX"
-              />
-              {(contactTouched || contact.length > 0) && !isValidContact(contact) && (
-                <small className="contact-field-error">{contactErrorMessage}</small>
+          {isLogin && showLoginSelection ? (
+            <div className="access-selection">
+              <span className="eyebrow">Welcome to EATS Ria</span>
+              <h2>Choose how you would like to continue</h2>
+              <p>Select the account type that matches your access.</p>
+              <div className="access-option-grid">
+                {([
+                  {
+                    role: "CUSTOMER",
+                    title: "Customer Login",
+                    description: "Shop cakes, customize orders, and track your purchases.",
+                    icon: "user",
+                  },
+                  {
+                    role: "ADMIN",
+                    title: "Admin Login",
+                    description: "Manage products, customers, payments, and store operations.",
+                    icon: "chart",
+                  },
+                  {
+                    role: "STAFF",
+                    title: "Staff Login",
+                    description: "Help process orders and manage assigned daily tasks.",
+                    icon: "check",
+                  },
+                ] as const).map((option) => (
+                  <button
+                    className="access-option"
+                    type="button"
+                    key={option.role}
+                    onClick={() => {
+                      setLoginRole(option.role)
+                      setShowLoginSelection(false)
+                      setAuthError("")
+                    }}
+                  >
+                    <span className="access-option-icon">
+                      <Icon name={option.icon} />
+                    </span>
+                    <strong>{option.title}</strong>
+                    <span>{option.description}</span>
+                    <span className="access-option-arrow" aria-hidden="true">
+                      <Icon name="arrow" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="eyebrow">
+                {isLogin
+                  ? `${loginRole.charAt(0) + loginRole.slice(1).toLowerCase()} access`
+                  : "Join EATS Ria"}
+              </span>
+              <h2>{isLogin ? "Log in to your account" : "Create your account"}</h2>
+              <p>
+                {isLogin
+                  ? loginRole === "CUSTOMER"
+                    ? "Track orders and make your next celebration easier."
+                    : loginRole === "ADMIN"
+                      ? "Sign in to manage the EATS Ria workspace."
+                      : "Sign in to support store operations."
+                  : "Save your details and keep every sweet order in one place."}
+              </p>
+              {isLogin && (
+                <button
+                  className="back-access-options"
+                  type="button"
+                  onClick={() => {
+                    setShowLoginSelection(true)
+                    setAuthError("")
+                  }}
+                >
+                  <span aria-hidden="true">←</span> Back to access options
+                </button>
               )}
-            </label>
-          )}
           {!isLogin && (
-            <fieldset className="signup-address">
-              <legend>Complete Delivery Address</legend>
-              <label>
-                House/building, street, barangay, city, and delivery details
-                <textarea
-                  required
-                  rows={3}
-                  value={signupAddress}
-                  onChange={(event) => setSignupAddress(event.target.value)}
-                  placeholder="House or building number, street, barangay, city, landmark, and other necessary details"
-                />
-              </label>
+            <fieldset className="signup-section">
+              <legend>Personal Information</legend>
+              <div className="signup-field-grid signup-personal-grid">
+                <label>
+                  First Name <span className="required-mark" aria-label="Required">*</span>
+                  <input required value={firstName} onChange={(event) => setFirstName(event.target.value)} placeholder="First name" />
+                </label>
+                <label>
+                  Middle Initial <small>Optional</small>
+                  <input value={middleInitial} maxLength={2} onChange={(event) => setMiddleInitial(event.target.value)} placeholder="M." />
+                </label>
+                <label>
+                  Last Name <span className="required-mark" aria-label="Required">*</span>
+                  <input required value={lastName} onChange={(event) => setLastName(event.target.value)} placeholder="Last name" />
+                </label>
+                <label className="signup-email-field">
+                  Email Address <span className="required-mark" aria-label="Required">*</span>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value)
+                      setAuthError("")
+                    }}
+                    placeholder="name@example.com"
+                  />
+                  <small className="field-qualification">Use a valid, unique email address</small>
+                </label>
+                <label className="signup-contact-field">
+                  Contact Number <span className="required-mark" aria-label="Required">*</span>
+                  <input
+                    className={contactTouched && !isValidContact(contact) ? "input-invalid" : ""}
+                    required
+                    inputMode="numeric"
+                    maxLength={11}
+                    value={contact}
+                    onBlur={() => setContactTouched(true)}
+                    onChange={(event) => {
+                      const nextContact = sanitizeContact(event.target.value)
+                      setContact(nextContact)
+                      if (isValidContact(nextContact)) {
+                        setContactTouched(false)
+                        if (authError === contactErrorMessage) setAuthError("")
+                      }
+                    }}
+                    placeholder="09XXXXXXXXX"
+                  />
+                  {(contactTouched || contact.length > 0) && !isValidContact(contact) && (
+                    <small className="contact-field-error">{contactErrorMessage}</small>
+                  )}
+                </label>
+              </div>
             </fieldset>
           )}
-          <label>
-            Password
-            <span className="password-field">
+          {isLogin && (
+            <label>
+              Email Address <span className="required-mark" aria-label="Required">*</span>
               <input
                 required
-                type={showPassword ? "text" : "password"}
-                value={password}
+                type="email"
+                value={email}
                 onChange={(event) => {
-                  setPassword(event.target.value)
+                  setEmail(event.target.value)
                   setAuthError("")
                 }}
-                placeholder="Enter your password"
+                placeholder="Enter email"
               />
-              <button type="button" onClick={() => setShowPassword(!showPassword)}>
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </span>
-          </label>
+            </label>
+          )}
           {!isLogin && (
+            <fieldset className="signup-section signup-address">
+              <legend>Address Information</legend>
+              <div className="signup-field-grid signup-address-grid">
+                <label>
+                  House Number <span className="required-mark" aria-label="Required">*</span>
+                  <input required value={houseNumber} onChange={(event) => setHouseNumber(event.target.value)} placeholder="House number" />
+                </label>
+                <label>
+                  Building Name or Number <small>Optional</small>
+                  <input value={buildingName} onChange={(event) => setBuildingName(event.target.value)} placeholder="Building name or number" />
+                </label>
+                <label className="signup-street-field">
+                  Street <span className="required-mark" aria-label="Required">*</span>
+                  <input required value={street} onChange={(event) => setStreet(event.target.value)} placeholder="Street" />
+                </label>
+                <label>
+                  City <span className="required-mark" aria-label="Required">*</span>
+                  <select
+                    required
+                    value={city}
+                    onChange={(event) => {
+                      setCity(event.target.value)
+                      setBarangay("")
+                    }}
+                  >
+                    <option value="">Select city</option>
+                    {cities.map((cityOption) => (
+                      <option key={cityOption} value={cityOption}>{cityOption}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Barangay <span className="required-mark" aria-label="Required">*</span>
+                  <select
+                    required
+                    value={barangay}
+                    onChange={(event) => setBarangay(event.target.value)}
+                    disabled={!city}
+                  >
+                    <option value="">Select barangay</option>
+                    {(barangaysByCity[city] || []).map((barangayOption) => (
+                      <option key={barangayOption} value={barangayOption}>{barangayOption}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+          )}
+          {!isLogin ? (
+            <fieldset className="signup-section signup-security">
+              <legend>Account Security</legend>
+              <div className="signup-field-grid">
+                <label>
+                  Password <span className="required-mark" aria-label="Required">*</span>
+                  <span className="password-field">
+                    <input
+                      required
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value)
+                        setAuthError("")
+                      }}
+                      placeholder="Enter your password"
+                    />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)}>
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
+                  </span>
+                </label>
+                <label>
+                  Confirm Password <span className="required-mark" aria-label="Required">*</span>
+                  <input
+                    required
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Confirm your password"
+                  />
+                </label>
+              </div>
+              <div className="password-strength" aria-live="polite">
+                <div className="password-strength-bars">
+                  {[1, 2, 3].map((level) => (
+                    <span key={level} className={passwordStrength >= level ? `active level-${passwordStrength}` : ""} />
+                  ))}
+                </div>
+                <div className="password-strength-label">
+                  {password ? ["Weak", "Fair", "Strong"][passwordStrength - 1] || "Weak" : "Password strength"}
+                </div>
+                <ul>
+                  <li className={passwordChecks.length ? "met" : ""}>At least 8 characters</li>
+                  <li className={passwordChecks.uppercase ? "met" : ""}>One uppercase letter</li>
+                  <li className={passwordChecks.special ? "met" : ""}>One special character</li>
+                </ul>
+              </div>
+            </fieldset>
+          ) : (
             <label>
-              Confirm password
-              <input
-                required
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                type={showPassword ? "text" : "password"}
-                placeholder="Confirm your password"
-              />
+              Password <span className="required-mark" aria-label="Required">*</span>
+              <span className="password-field">
+                <input
+                  required
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    setAuthError("")
+                  }}
+                  placeholder="Enter your password"
+                />
+                <button type="button" onClick={() => setShowPassword(!showPassword)}>
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </span>
             </label>
           )}
           {!isLogin && (
@@ -393,13 +649,15 @@ export function AuthModal({
               </button>
             </div>
           )}
-          <Button type="submit">
-            {isLogin ? "Log in" : "Create account"} <Icon name="arrow" />
+          <Button type="submit" disabled={submitting}>
+            {submitting ? "Please wait..." : isLogin ? "Log in" : "Create account"} <Icon name="arrow" />
           </Button>
-          <button className="guest-login" type="button" onClick={continueAsGuest}>
-            Continue as Guest
-          </button>
-          {isLogin && (
+          {isLogin && loginRole === "CUSTOMER" && (
+            <button className="guest-login" type="button" onClick={continueAsGuest}>
+              Continue as Guest
+            </button>
+          )}
+          {isLogin && loginRole === "CUSTOMER" && (
             <button
               className="google-login"
               type="button"
@@ -429,12 +687,16 @@ export function AuthModal({
               </p>
             </div>
           )}
-          <div className="auth-switch">
-            {isLogin ? "Don’t have an account?" : "Already have an account?"}
-            <button type="button" onClick={() => switchMode(isLogin ? "signup" : "login")}>
-              {isLogin ? "Sign up" : "Log in"}
-            </button>
-          </div>
+            </>
+          )}
+          {(!isLogin || (!showLoginSelection && loginRole === "CUSTOMER")) && (
+            <div className="auth-switch">
+              {isLogin ? "Don’t have an account?" : "Already have an account?"}
+              <button type="button" onClick={() => switchMode(isLogin ? "signup" : "login")}>
+                {isLogin ? "Sign up" : "Log in"}
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

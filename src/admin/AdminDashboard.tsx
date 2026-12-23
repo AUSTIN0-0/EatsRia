@@ -42,6 +42,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setProfileMenuOpen,
     setSidebarCollapsed,
     sidebarCollapsed,
+    workspaceRole,
   } = d
 
   return (
@@ -59,7 +60,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <img src={String(adminSettings.websiteLogo || "/assets/2a73f.png")} alt="EATS Ria" />
             <div>
               <strong>EATS Ria</strong>
-              <span>Admin workspace</span>
+              <span>{workspaceRole === "STAFF" ? "Staff workspace" : "Admin workspace"}</span>
             </div>
           </div>
           <button
@@ -83,25 +84,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
         <nav>
           {adminGroups.map(([group, items]) => (
             <div className="admin-nav-group" key={group}>
-              <button
-                className="admin-nav-heading"
-                aria-expanded={openNavGroups[group]}
-                title={group}
-                onClick={() =>
-                  setOpenNavGroups((current) => ({
-                    ...current,
-                    [group]: !current[group],
-                  }))
-                }
-              >
-                <span>{group}</span>
-                <small className={openNavGroups[group] ? "expanded" : ""}>›</small>
-              </button>
-              <div
-                className={`admin-nav-items ${
-                  openNavGroups[group] || sidebarCollapsed ? "open" : ""
-                }`}
-              >
+              {group && <div className="admin-nav-heading" aria-hidden="true"><span>{group}</span></div>}
+              <div className="admin-nav-items open">
                 {items.map(([label, icon]) => (
                   <button
                     className={section === label ? "active" : ""}
@@ -194,7 +178,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             </span>
           </div>
         )}
-        {section === "Dashboard" || section === "Sales & Analytics" ? (
+        {section === "Business and Sales Analytics" || section === "Dashboard" || section === "Sales & Analytics" ? (
           <DashboardSection d={d} />
         ) : section === "Order Status" ? (
           <OrderStatusSection d={d} />
@@ -208,9 +192,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
           <PaymentsSection d={d} />
         ) : section === "Reviews" ? (
           <ReviewsSection d={d} />
-        ) : section === "Customers" ? (
+        ) : section === "Customer Management" || section === "Customers" ? (
           <CustomersSection d={d} />
-        ) : section === "Settings" ? (
+        ) : section === "System Administrator" || section === "Settings" ? (
           <SettingsSection d={d} />
         ) : (
           <section className="admin-panel admin-section-placeholder">

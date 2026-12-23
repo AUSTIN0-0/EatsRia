@@ -126,7 +126,7 @@ export type CheckoutData = Pick<
 
 export type ProfileSection = "profile" | "orders" | "addresses" | "payments" | "settings"
 
-export type AuthRole = "ADMIN" | "CUSTOMER" | "GUEST"
+export type AuthRole = "ADMIN" | "STAFF" | "CUSTOMER" | "GUEST"
 
 export type CustomerProfile = {
   photo: string

@@ -15,7 +15,7 @@ const adminClient = () => createClient(
 type AuthUser = { id: string; email?: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
 type Profile = {
   userId: string;
-  role: "CUSTOMER" | "ADMIN";
+  role: "CUSTOMER" | "STAFF" | "ADMIN";
   email: string;
   fullName: string;
   contact: string;
@@ -69,7 +69,12 @@ const requireUser = async (c: any) => {
     const now = new Date().toISOString();
     profile = {
       userId: user.id,
-      role: user.app_metadata?.role === "ADMIN" ? "ADMIN" : "CUSTOMER",
+      role:
+        user.app_metadata?.role === "ADMIN"
+          ? "ADMIN"
+          : user.app_metadata?.role === "STAFF"
+            ? "STAFF"
+            : "CUSTOMER",
       email: user.email || "",
       fullName: String(user.user_metadata?.full_name || user.user_metadata?.name || "Customer"),
       contact: String(user.user_metadata?.contact || ""),
@@ -80,10 +85,12 @@ const requireUser = async (c: any) => {
     };
     await kv.mset([`profile:${user.id}`, `addresses:${user.id}`, `cart:${user.id}`], [profile, [], []]);
   } else {
-    const secureRole = user.app_metadata?.role === "ADMIN" ? "ADMIN" : "CUSTOMER";
-    if (profile.role !== secureRole) {
-      profile = { ...profile, role: secureRole, updatedAt: new Date().toISOString() };
-      await kv.set(`profile:${user.id}`, profile);
+    const profileRole =
+      profile.role === "ADMIN" || profile.role === "STAFF" ? profile.role : "CUSTOMER";
+    if (user.app_metadata?.role !== profileRole) {
+      const appMetadata = { ...(user.app_metadata || {}), role: profileRole };
+      await adminClient().auth.admin.updateUserById(user.id, { app_metadata: appMetadata });
+      user.app_metadata = appMetadata;
     }
   }
   if (!profile?.active) return { response: c.json({ error: "Account is inactive." }, 403) };
@@ -99,11 +106,22 @@ const requireAdmin = async (c: any) => {
   return auth;
 };
 
+const requireOperations = async (c: any) => {
+  const auth = await requireUser(c);
+  if ("response" in auth) return auth;
+  if (!["ADMIN", "STAFF"].includes(auth.profile.role)) {
+    return { response: c.json({ error: "Operations access required." }, 403) };
+  }
+  return auth;
+};
+
 const required = (data: Record<string, unknown>, fields: string[]) =>
   fields.filter((field) => !String(data[field] ?? "").trim());
 const validContact = (value: unknown) => /^\d{11}$/.test(String(value ?? ""));
 const contactError = "Contact number must contain exactly 11 digits. Numbers only.";
 const ORDER_STATUSES = [
+  "PENDING PAYMENT VERIFICATION",
+  "PENDING ADMIN CONFIRMATION",
   "ORDER CONFIRMED",
   "PREPARING",
   "READY FOR PICKUP / DELIVERY",
@@ -113,6 +131,7 @@ const ORDER_STATUSES = [
 const PAYMENT_STATUSES = [
   "PENDING",
   "FOR VERIFICATION",
+  "DOWNPAYMENT VERIFIED",
   "PAID",
   "FAILED",
   "REFUNDED",
@@ -220,7 +239,10 @@ app.post(`${PREFIX}/auth/signup`, async (c) => {
   if (missing.length) return c.json({ error: `Required fields: ${missing.join(", ")}` }, 400);
   if (!validContact(data.contact)) return c.json({ error: contactError }, 400);
   if (!data.termsAccepted) return c.json({ error: "Terms and Privacy Policy must be accepted." }, 400);
-  if (String(data.password).length < 8) return c.json({ error: "Password must contain at least 8 characters." }, 400);
+  const password = String(data.password || "");
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+    return c.json({ error: "Password must meet the account security requirements." }, 400);
+  }
 
   const email = String(data.email).trim().toLowerCase();
   const { data: created, error } = await adminClient().auth.signUp({
@@ -349,7 +371,7 @@ app.put(`${PREFIX}/account/cart`, async (c) => {
 app.get(`${PREFIX}/orders`, async (c) => {
   const auth = await requireUser(c);
   if ("response" in auth) return auth.response;
-  const orders = auth.profile.role === "ADMIN"
+  const orders = ["ADMIN", "STAFF"].includes(auth.profile.role)
     ? await kv.getByPrefix("order:")
     : await kv.getByPrefix(`order:${auth.user.id}:`);
   return c.json({ orders: orders.map(orderResponse) });
@@ -522,7 +544,7 @@ app.post(`${PREFIX}/orders`, async (c) => {
     checkoutRequestId,
     status: auth.profile.role === "ADMIN"
       ? data.status || "ORDER CONFIRMED"
-      : "ORDER CONFIRMED",
+      : "PENDING PAYMENT VERIFICATION",
     paymentStatus: auth.profile.role === "ADMIN"
       ? data.paymentStatus || (paymentMethod === "COD/COP" ? "COD/COP" : "PENDING")
       : paymentMethod === "COD/COP"
@@ -557,7 +579,7 @@ app.patch(`${PREFIX}/orders/:orderId/cancel`, async (c) => {
   const key = `order:${auth.user.id}:${c.req.param("orderId")}`;
   const existing = await kv.get(key);
   if (!existing) return c.json({ error: "Order not found." }, 404);
-  if (!["ORDER CONFIRMED", "PREPARING"].includes(existing.status)) {
+  if (!["PENDING PAYMENT VERIFICATION", "PENDING ADMIN CONFIRMATION", "ORDER CONFIRMED", "PREPARING"].includes(existing.status)) {
     return c.json({ error: "This order can no longer be cancelled." }, 409);
   }
   const order = { ...existing, status: "CANCELLED", updatedAt: new Date().toISOString() };
@@ -623,7 +645,7 @@ app.post(`${PREFIX}/reviews/:productId`, async (c) => {
 });
 
 app.get(`${PREFIX}/admin/reviews`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const [reviews, profiles, catalog, orders] = await Promise.all([
     kv.getByPrefix("review:"),
@@ -651,7 +673,7 @@ app.get(`${PREFIX}/admin/reviews`, async (c) => {
 });
 
 app.patch(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const key = `review:${c.req.param("productId")}:${c.req.param("userId")}`;
   const existing = await kv.get(key);
@@ -666,7 +688,7 @@ app.patch(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
 });
 
 app.delete(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const key = `review:${c.req.param("productId")}:${c.req.param("userId")}`;
   const existing = await kv.get(key);
@@ -676,7 +698,7 @@ app.delete(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
 });
 
 app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const userId = c.req.param("userId");
   const orderId = c.req.param("orderId");
@@ -805,7 +827,7 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
 });
 
 app.delete(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   // STEP 50C: No destructive order/payment-proof deletion in any environment.
   return c.json({ error: "Permanent order deletion is disabled." }, 403);
@@ -846,7 +868,7 @@ app.delete(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
 });
 
 app.get(`${PREFIX}/admin/orders/:userId/:orderId/payment-proof`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const key = `order:${c.req.param("userId")}:${c.req.param("orderId")}`;
   const order = await kv.get(key);
@@ -875,7 +897,7 @@ app.get(`${PREFIX}/admin/orders/:userId/:orderId/payment-proof`, async (c) => {
 });
 
 app.put(`${PREFIX}/admin/store`, async (c) => {
-  const auth = await requireAdmin(c);
+  const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
   const data = await body(c);
   const keys: string[] = [];

@@ -17,8 +17,8 @@ export function CustomersSection({ d }: { d: AdminCtx }) {
     <section className="admin-panel customer-management">
       <div className="admin-panel-heading">
         <div>
-          <span>Shared order records</span>
-          <h2>Customers</h2>
+          <span>Registered customer records</span>
+          <h2>Customer Management</h2>
         </div>
       </div>
       {customerRecords.map((customer) => {
