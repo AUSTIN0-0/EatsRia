@@ -28,7 +28,12 @@ export function DashboardSection({ d }: { d: AdminCtx }) {
     analyticsRange,
     analyticsSales,
     analyticsStatusDistribution,
+    analyticsStart,
+    analyticsEnd,
     salesTrend,
+    setAnalyticsRange,
+    setAnalyticsStart,
+    setAnalyticsEnd,
   } = d
 
   const maxTrend = Math.max(1, ...salesTrend.map((item) => item.total))
@@ -97,6 +102,58 @@ export function DashboardSection({ d }: { d: AdminCtx }) {
 
   return (
     <div className="business-analytics">
+      <section className="analytics-filter-bar" aria-label="Analytics date range">
+        <div className="analytics-range-buttons">
+          {([
+            ["today", "Today"],
+            ["week", "This Week"],
+            ["month", "This Month"],
+            ["year", "This Year"],
+            ["custom", "Custom"],
+          ] as const).map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              className={analyticsRange === value ? "active" : ""}
+              onClick={() => setAnalyticsRange(value)}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              const rows = [
+                ["Metric", "Value"],
+                ["Total Sales", analyticsSales],
+                ["Total Orders", analyticsPendingCount + analyticsCompletedCount + analyticsCancelledCount],
+                ["Completed Orders", analyticsCompletedCount],
+                ["Pending Orders", analyticsPendingCount],
+                ["Cancelled Orders", analyticsCancelledCount],
+                ["Total Customers", analyticsCustomerCount],
+                ["Average Order Value", analyticsAverageOrderValue],
+                ["Best-Selling Product", analyticsBestProduct?.name || ""],
+              ]
+              const csv = rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n")
+              const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
+              const link = document.createElement("a")
+              link.href = url
+              link.download = "eats-ria-business-report.csv"
+              link.click()
+              URL.revokeObjectURL(url)
+            }}
+          >
+            Export CSV
+          </button>
+          <button type="button" onClick={() => window.print()}>Print Report</button>
+        </div>
+        {analyticsRange === "custom" && (
+          <div className="analytics-custom-range">
+            <label>Start<input type="date" value={analyticsStart} onChange={(event) => setAnalyticsStart(event.target.value)} /></label>
+            <label>End<input type="date" value={analyticsEnd || ""} onChange={(event) => setAnalyticsEnd(event.target.value)} /></label>
+          </div>
+        )}
+      </section>
       <section className="admin-summary analytics-summary">
         {[
           ["Total Sales", `₱${analyticsSales.toLocaleString()}`, "Completed orders"],

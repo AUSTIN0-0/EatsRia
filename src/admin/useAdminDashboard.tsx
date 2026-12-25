@@ -16,6 +16,8 @@ import { contactErrorMessage, isValidContact, readStoredArray } from "../utils/h
 export type AdminDashboardProps = {
   onLogout: () => void
   workspaceRole?: "ADMIN" | "STAFF"
+  profileName?: string
+  profileEmail?: string
   orders: Order[]
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>
   catalog: Product[]
@@ -32,6 +34,8 @@ export type AdminDashboardProps = {
 export function useAdminDashboard({
   onLogout,
   workspaceRole = "ADMIN",
+  profileName = workspaceRole === "STAFF" ? "Staff Account" : "Admin Ria",
+  profileEmail = "",
   orders,
   setOrders,
   catalog,
@@ -102,6 +106,13 @@ export function useAdminDashboard({
   )
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [settingsError, setSettingsError] = useState("")
+  const [staffAccounts, setStaffAccounts] = useState<AccountProfile[]>([])
+  const [staffLoading, setStaffLoading] = useState(false)
+  const [staffError, setStaffError] = useState("")
+  const [auditRecords, setAuditRecords] = useState<
+    { event: string; email: string; fullName: string; role: string; targetEmail?: string; targetName?: string; timestamp: string }[]
+  >([])
+  const [auditLoading, setAuditLoading] = useState(false)
   const [customers, setCustomers] = useState<AccountProfile[]>([])
   const [selectedCustomer, setSelectedCustomer] = useState<AccountProfile | null>(null)
   const [manualOrderError, setManualOrderError] = useState("")
@@ -296,6 +307,29 @@ export function useAdminDashboard({
     const timer = window.setTimeout(() => setSettingsSaved(false), 2800)
     return () => window.clearTimeout(timer)
   }, [settingsSaved])
+  useEffect(() => {
+    if (developmentPreview || section !== "System Administrator") return
+    setStaffLoading(true)
+    setAuditLoading(true)
+    void Promise.all([
+      apiRequest<{ staff: AccountProfile[] }>("/admin/staff"),
+      apiRequest<{ records: typeof auditRecords }>("/admin/audit-log"),
+    ])
+      .then(([staffResult, auditResult]) => {
+        setStaffAccounts(staffResult.staff)
+        setAuditRecords(auditResult.records)
+        setStaffError("")
+      })
+      .catch((error) => {
+        setStaffError(
+          error instanceof Error ? error.message : "Staff administration could not be loaded.",
+        )
+      })
+      .finally(() => {
+        setStaffLoading(false)
+        setAuditLoading(false)
+      })
+  }, [developmentPreview, section])
   const [manualOrder, setManualOrder] = useState({
     customerName: "",
     email: "",
@@ -1104,11 +1138,119 @@ export function useAdminDashboard({
     }
   }
 
+  const createStaffAccount = async (payload: {
+    fullName: string
+    email: string
+    contact: string
+    password: string
+  }) => {
+    setStaffLoading(true)
+    setStaffError("")
+    try {
+      const result = await apiRequest<{ staff: AccountProfile }>("/admin/staff", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      })
+      setStaffAccounts((current) => [
+        result.staff,
+        ...current.filter((staff) => staff.userId !== result.staff.userId),
+      ])
+      setAdminNotice("Staff account created successfully.")
+      return true
+    } catch (error) {
+      setStaffError(
+        error instanceof Error ? error.message : "Staff account could not be created.",
+      )
+      return false
+    } finally {
+      setStaffLoading(false)
+    }
+  }
+
+  const setStaffStatus = async (userId: string, active: boolean) => {
+    setStaffError("")
+    try {
+      const result = await apiRequest<{ staff: AccountProfile }>(
+        `/admin/staff/${encodeURIComponent(userId)}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ active }),
+        },
+      )
+      setStaffAccounts((current) =>
+        current.map((staff) => staff.userId === userId ? result.staff : staff),
+      )
+      setAdminNotice(`Staff account ${active ? "enabled" : "disabled"}.`)
+    } catch (error) {
+      setStaffError(
+        error instanceof Error ? error.message : "Staff status could not be changed.",
+      )
+    } finally {
+      setStaffLoading(false)
+    }
+  }
+
+  const updateStaffAccount = async (
+    userId: string,
+    fullName: string,
+    contact: string,
+    password: string,
+  ) => {
+    setStaffLoading(true)
+    setStaffError("")
+    try {
+      const result = await apiRequest<{ staff: AccountProfile }>(
+        `/admin/staff/${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ fullName, contact, password }),
+        },
+      )
+      setStaffAccounts((current) =>
+        current.map((staff) => staff.userId === userId ? result.staff : staff),
+      )
+      setAdminNotice("Staff profile updated successfully.")
+    } catch (error) {
+      setStaffError(
+        error instanceof Error ? error.message : "Staff profile could not be updated.",
+      )
+      throw error
+    } finally {
+      setStaffLoading(false)
+    }
+  }
+
+  const deleteStaffAccount = async (userId: string, adminPassword: string) => {
+    setStaffLoading(true)
+    setStaffError("")
+    try {
+      await apiRequest(`/admin/staff/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ adminPassword }),
+      })
+      setStaffAccounts((current) =>
+        current.filter((staff) => staff.userId !== userId),
+      )
+      setAdminNotice("Staff account deleted successfully.")
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Staff account could not be deleted."
+      setStaffError(message)
+      throw new Error(message)
+    } finally {
+      setStaffLoading(false)
+    }
+  }
+
   return {
     workspaceRole,
+    profileName,
+    profileEmail,
     addManualItem,
     addOrderOpen,
     addProductOpen,
+    auditLoading,
+    auditRecords,
     analyticsAverageOrderValue: averageOrderValue,
     analyticsBestProduct,
     analyticsCancelledCount: analyticsCancelled.length,
@@ -1142,6 +1284,9 @@ export function useAdminDashboard({
     confirmPendingOrder,
     createManualOrder,
     createProduct,
+    createStaffAccount,
+    deleteStaffAccount,
+    updateStaffAccount,
     customerRecords,
     dailySales,
     deactivateCustomer,
@@ -1208,6 +1353,7 @@ export function useAdminDashboard({
     setAdminNotice,
     setAdminOrderError,
     setAdminSettings,
+    setAuditRecords,
     setAnalyticsRange,
     setAnalyticsStart,
     setAnalyticsEnd,
@@ -1243,6 +1389,10 @@ export function useAdminDashboard({
     setWeeklyReportOpen,
     settingsError,
     settingsSaved,
+    staffAccounts,
+    staffError,
+    staffLoading,
+    setStaffStatus,
     sidebarCollapsed,
     totalSales,
     updateOrder,

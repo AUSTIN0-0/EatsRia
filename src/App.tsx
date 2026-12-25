@@ -229,6 +229,9 @@ export default function App() {
       backendWarning =
         error instanceof Error ? error.message : "Backend data is temporarily unavailable."
     }
+    if (authenticated.role === "STAFF") {
+      recordStaffLogin(authenticated)
+    }
     setAuthMode(null)
     setNotice(
       backendWarning
@@ -452,7 +455,24 @@ export default function App() {
     setEditingCartItem(cartItem || null)
     setPage("product")
   }
+  const recordStaffLogin = (staffProfile: AccountProfile) => {
+    if (staffProfile.role !== "STAFF") return
+    const key = "eats-ria-audit-login:staff"
+    if (sessionStorage.getItem(key)) return
+    sessionStorage.setItem(key, "1")
+    void apiRequest("/auth/audit-event", {
+      method: "POST",
+      body: JSON.stringify({ event: "LOGIN" }),
+    }).catch(() => {})
+  }
   const logoutSession = () => {
+    if (authRole === "STAFF") {
+      void apiRequest("/auth/audit-event", {
+        method: "POST",
+        body: JSON.stringify({ event: "LOGOUT" }),
+      }).catch(() => {})
+      sessionStorage.removeItem("eats-ria-audit-login:staff")
+    }
     void signOut()
     localStorage.removeItem("eats-ria-remember")
     setAuthRole("GUEST")
@@ -747,6 +767,8 @@ export default function App() {
     return (
       <AdminDashboard
         workspaceRole={adminAuthenticated ? "ADMIN" : "STAFF"}
+        profileName={profile.fullName}
+        profileEmail={profile.email}
         onLogout={() => {
           logoutSession()
           window.history.replaceState(null, "", window.location.pathname + window.location.search)
@@ -871,6 +893,9 @@ export default function App() {
               applyAuthenticatedProfile(result.profile)
               backendWarning =
                 error instanceof Error ? error.message : "Backend data is temporarily unavailable."
+            }
+            if (result.profile.role === "STAFF") {
+              recordStaffLogin(result.profile)
             }
             setAuthMode(null)
             if (result.profile.role === "ADMIN") {
