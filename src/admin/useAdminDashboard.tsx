@@ -855,18 +855,31 @@ export function useAdminDashboard({
       setCompletingOrderId(null)
     }
   }
-  const deactivateCustomer = (email: string) => {
+  const deactivateCustomer = async (email: string) => {
     const userId = orders.find(
       (order) => (order.email || "").toLowerCase() === email.toLowerCase(),
     )?.userId
-    if (userId) {
-      void apiRequest(`/admin/customers/${userId}`, {
+    if (!userId) {
+      setAdminNotice("This customer has no authenticated account to deactivate.")
+      setDeleteCustomerTarget(null)
+      return
+    }
+    try {
+      await apiRequest(`/admin/customers/${userId}`, {
         method: "PATCH",
         body: JSON.stringify({ active: false }),
-      }).catch(() => undefined)
+      })
+      setDeletedCustomers((current) => [...new Set([...current, email])])
+      setDeleteCustomerTarget(null)
+      setAdminNotice("Customer account deactivated.")
+    } catch (error) {
+      setAdminNotice(
+        error instanceof Error
+          ? error.message
+          : "Customer account could not be deactivated.",
+      )
+      setDeleteCustomerTarget(null)
     }
-    setDeletedCustomers((current) => [...new Set([...current, email])])
-    setDeleteCustomerTarget(null)
   }
   const manualTotal = manualItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const addManualItem = () => {
@@ -1358,6 +1371,7 @@ export function useAdminDashboard({
     setAnalyticsStart,
     setAnalyticsEnd,
     setCatalog,
+    setCustomers,
     setDeleteCustomerTarget,
     setDeleteOrderTarget,
     setDeleteReviewTarget,

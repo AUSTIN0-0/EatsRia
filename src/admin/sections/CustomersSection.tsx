@@ -1,5 +1,6 @@
 import { isValidContact, safeProductImage, sanitizeContact } from "../../utils/helpers"
 import { useState } from "react"
+import { apiRequest } from "../../lib/backend"
 
 import type { AdminCtx } from "../useAdminDashboard"
 
@@ -9,6 +10,8 @@ export function CustomersSection({ d }: { d: AdminCtx }) {
     navigateAdmin,
     orders,
     setDeleteCustomerTarget,
+    setAdminNotice,
+    setCustomers,
     setOrderSearch,
     setOrders,
     setSelectedCustomer,
@@ -113,17 +116,50 @@ export function CustomersSection({ d }: { d: AdminCtx }) {
                 onClick={() => {
                   const name = window.prompt("Customer name", customer.fullName)
                   const contact = window.prompt("Contact number", customer.contact)
+                  if (!name || !contact) return
                   const safeContact = sanitizeContact(contact || "")
-                  if (name && isValidContact(safeContact))
-                    setOrders((current) =>
-                      current.map((item) =>
-                        item.email === customer.email
-                          ? {
-                              ...item,
-                              customerName: name,
-                              contact: safeContact,
-                            }
-                          : item,
+                  if (!isValidContact(safeContact)) {
+                    setAdminNotice("Enter a valid 11-digit contact number.")
+                    return
+                  }
+                  if (!customer.userId) {
+                    setAdminNotice("This customer has no authenticated account profile.")
+                    return
+                  }
+                  void apiRequest<{ profile: typeof customer }>(
+                    `/admin/customers/${encodeURIComponent(customer.userId)}`,
+                    {
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        fullName: name.trim(),
+                        contact: safeContact,
+                      }),
+                    },
+                  )
+                    .then((result) => {
+                      setOrders((current) =>
+                        current.map((item) =>
+                          item.email === customer.email
+                            ? {
+                                ...item,
+                                customerName: result.profile.fullName,
+                                contact: result.profile.contact,
+                              }
+                            : item,
+                        ),
+                      )
+                      setCustomers((current) =>
+                        current.map((item) =>
+                          item.userId === customer.userId ? result.profile : item,
+                        ),
+                      )
+                      setAdminNotice("Customer profile updated successfully.")
+                    })
+                    .catch((error) =>
+                      setAdminNotice(
+                        error instanceof Error
+                          ? error.message
+                          : "Customer profile could not be updated.",
                       ),
                     )
                 }}

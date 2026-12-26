@@ -233,6 +233,26 @@ if (Deno.env.get("EATS_RIA_DATA_BACKEND") === "relational") {
 
 app.get(`${PREFIX}/health`, (c) => c.json({ status: "ok" }));
 
+app.get(`${PREFIX}/admin/ai/health`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const ollamaUrl = String(Deno.env.get("OLLAMA_URL") || "").replace(/\/$/, "");
+  if (!ollamaUrl) {
+    return c.json({ status: "not_configured", configured: false, online: false });
+  }
+  try {
+    const response = await fetch(`${ollamaUrl}/api/tags`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      return c.json({ status: "unavailable", configured: true, online: false });
+    }
+    return c.json({ status: "online", configured: true, online: true });
+  } catch {
+    return c.json({ status: "unavailable", configured: true, online: false });
+  }
+});
+
 app.post(`${PREFIX}/auth/signup`, async (c) => {
   const data = await body(c);
   const missing = required(data, [
@@ -1042,15 +1062,42 @@ app.patch(`${PREFIX}/admin/staff/:userId`, async (c) => {
   }
   const now = new Date().toISOString();
   const updated = { ...profile, fullName, contact, updatedAt: now };
-  await kv.set(`profile:${profile.userId}`, updated);
   const authUpdate: Record<string, unknown> = {
     user_metadata: { full_name: fullName, contact, role: "STAFF" },
   };
-  if (password) authUpdate.password = password;
   const authResult = await adminClient().auth.admin.updateUserById(profile.userId, authUpdate);
   if (authResult.error) {
-    await kv.set(`profile:${profile.userId}`, profile);
     return c.json({ error: "The staff account could not be updated." }, 400);
+  }
+  try {
+    await kv.set(`profile:${profile.userId}`, updated);
+  } catch {
+    await adminClient().auth.admin.updateUserById(profile.userId, {
+      user_metadata: {
+        full_name: profile.fullName,
+        contact: profile.contact,
+        role: "STAFF",
+      },
+    });
+    return c.json({
+      error: "Staff profile persistence failed after authentication update.",
+    }, 503);
+  }
+  if (password) {
+    const passwordResult = await adminClient().auth.admin.updateUserById(profile.userId, {
+      password,
+    });
+    if (passwordResult.error) {
+      await kv.set(`profile:${profile.userId}`, profile);
+      await adminClient().auth.admin.updateUserById(profile.userId, {
+        user_metadata: {
+          full_name: profile.fullName,
+          contact: profile.contact,
+          role: "STAFF",
+        },
+      });
+      return c.json({ error: "The staff password could not be updated." }, 400);
+    }
   }
   await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
     event: "STAFF_PROFILE_UPDATED",
@@ -1077,11 +1124,14 @@ app.patch(`${PREFIX}/admin/staff/:userId/status`, async (c) => {
   const data = await body(c);
   const active = data.active === true;
   const now = new Date().toISOString();
-  const updated = { ...profile, active, updatedAt: now };
-  await kv.set(`profile:${profile.userId}`, updated);
-  await adminClient().auth.admin.updateUserById(profile.userId, {
+  const authResult = await adminClient().auth.admin.updateUserById(profile.userId, {
     ban_duration: active ? "none" : "876000h",
   });
+  if (authResult.error) {
+    return c.json({ error: "The staff authentication status could not be updated." }, 400);
+  }
+  const updated = { ...profile, active, updatedAt: now };
+  await kv.set(`profile:${profile.userId}`, updated);
   await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
     event: active ? "STAFF_ACCOUNT_ENABLED" : "STAFF_ACCOUNT_DISABLED",
     userId: auth.profile.userId,
@@ -1105,11 +1155,20 @@ app.delete(`${PREFIX}/admin/staff/:userId`, async (c) => {
   if (!adminPassword) {
     return c.json({ error: "Administrator password is required." }, 400);
   }
-  const verification = await adminClient().auth.signInWithPassword({
+  const verification = await adminClient().auth.admin.getUserById(auth.user.id);
+  if (
+    verification.error ||
+    !verification.data.user ||
+    String(verification.data.user.email || "").toLowerCase() !==
+      auth.profile.email.toLowerCase()
+  ) {
+    return c.json({ error: "Administrator identity could not be verified." }, 401);
+  }
+  const passwordCheck = await adminClient().auth.signInWithPassword({
     email: auth.profile.email,
     password: adminPassword,
   });
-  if (verification.error || !verification.data.session) {
+  if (passwordCheck.error || !passwordCheck.data.session) {
     return c.json({ error: "Administrator password is incorrect." }, 401);
   }
   const profile = await getProfile(c.req.param("userId"));
@@ -1120,11 +1179,17 @@ app.delete(`${PREFIX}/admin/staff/:userId`, async (c) => {
   if (deleted.error) {
     return c.json({ error: "The staff authentication account could not be deleted." }, 400);
   }
-  await kv.mdel([
-    `profile:${profile.userId}`,
-    `addresses:${profile.userId}`,
-    `cart:${profile.userId}`,
-  ]);
+  try {
+    await kv.mdel([
+      `profile:${profile.userId}`,
+      `addresses:${profile.userId}`,
+      `cart:${profile.userId}`,
+    ]);
+  } catch {
+    return c.json({
+      error: "Staff authentication was deleted, but profile cleanup failed. Retry cleanup from staff management.",
+    }, 500);
+  }
   const now = new Date().toISOString();
   await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
     event: "STAFF_ACCOUNT_DELETED",
@@ -1161,7 +1226,25 @@ app.patch(`${PREFIX}/admin/customers/:userId`, async (c) => {
   const profile = await getProfile(c.req.param("userId"));
   if (!profile) return c.json({ error: "Customer not found." }, 404);
   const data = await body(c);
-  const updated = { ...profile, active: data.active ?? profile.active, updatedAt: new Date().toISOString() };
+  const fullName = data.fullName === undefined
+    ? profile.fullName
+    : String(data.fullName || "").trim();
+  const contact = data.contact === undefined
+    ? profile.contact
+    : String(data.contact || "").trim();
+  if (data.fullName !== undefined && !fullName) {
+    return c.json({ error: "Customer name is required." }, 400);
+  }
+  if (data.contact !== undefined && !validContact(contact)) {
+    return c.json({ error: contactError }, 400);
+  }
+  const updated = {
+    ...profile,
+    fullName,
+    contact,
+    active: data.active ?? profile.active,
+    updatedAt: new Date().toISOString(),
+  };
   await kv.set(`profile:${profile.userId}`, updated);
   return c.json({ profile: updated });
 });

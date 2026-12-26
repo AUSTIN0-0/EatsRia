@@ -457,7 +457,7 @@ export default function App() {
   }
   const recordStaffLogin = (staffProfile: AccountProfile) => {
     if (staffProfile.role !== "STAFF") return
-    const key = "eats-ria-audit-login:staff"
+    const key = `eats-ria-audit-login:${staffProfile.userId}`
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, "1")
     void apiRequest("/auth/audit-event", {
@@ -465,13 +465,19 @@ export default function App() {
       body: JSON.stringify({ event: "LOGIN" }),
     }).catch(() => {})
   }
-  const logoutSession = () => {
+  const logoutSession = async () => {
     if (authRole === "STAFF") {
-      void apiRequest("/auth/audit-event", {
-        method: "POST",
-        body: JSON.stringify({ event: "LOGOUT" }),
-      }).catch(() => {})
-      sessionStorage.removeItem("eats-ria-audit-login:staff")
+      try {
+        await apiRequest("/auth/audit-event", {
+          method: "POST",
+          body: JSON.stringify({ event: "LOGOUT" }),
+        })
+      } catch {
+        // Logout should continue even if audit storage is temporarily unavailable.
+      }
+      Object.keys(sessionStorage)
+        .filter((key) => key.startsWith("eats-ria-audit-login:"))
+        .forEach((key) => sessionStorage.removeItem(key))
     }
     void signOut()
     localStorage.removeItem("eats-ria-remember")

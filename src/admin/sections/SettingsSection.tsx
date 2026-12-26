@@ -46,14 +46,37 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     void apiRequest<{ status: string }>("/health")
       .then(() => setSystemStatus((current) => ({ ...current, backend: "Online" })))
       .catch(() => setSystemStatus((current) => ({ ...current, backend: "Unavailable" })))
+    void apiRequest<{ status: "online" | "unavailable" | "not_configured" }>(
+      "/admin/ai/health",
+    )
+      .then((result) =>
+        setSystemStatus((current) => ({
+          ...current,
+          ollama:
+            result.status === "online"
+              ? "Online"
+              : result.status === "unavailable"
+                ? "Unavailable"
+                : "Not configured",
+        })),
+      )
+      .catch(() =>
+        setSystemStatus((current) => ({
+          ...current,
+          ollama: "Unavailable",
+        })),
+      )
   }, [])
   const [auditSearch, setAuditSearch] = useState("")
   const [auditEvent, setAuditEvent] = useState("ALL")
   const filteredAuditRecords = auditRecords.filter((record) => {
     const matchesEvent =
       auditEvent === "ALL" ||
-      (auditEvent === "LOGIN" && record.event === "LOGIN") ||
-      (auditEvent === "STAFF_ACCOUNT" && record.event.startsWith("STAFF_ACCOUNT"))
+      (auditEvent === "LOGIN" && ["LOGIN", "LOGOUT"].includes(record.event)) ||
+      (auditEvent === "STAFF_ACCOUNT" &&
+        (record.event.startsWith("STAFF_ACCOUNT") ||
+          record.event === "STAFF_PROFILE_UPDATED" ||
+          record.event === "STAFF_ACCOUNT_CREATED"))
     const text = `${record.fullName || ""} ${record.email || ""} ${record.targetEmail || ""} ${record.event || ""}`.toLowerCase()
     return matchesEvent && text.includes(auditSearch.trim().toLowerCase())
   })
