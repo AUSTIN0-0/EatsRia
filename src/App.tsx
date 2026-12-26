@@ -479,7 +479,9 @@ export default function App() {
             ? `Sign-out audit could not be recorded: ${error.message}`
             : "Sign-out audit could not be recorded."
       }
-      sessionStorage.removeItem("eats-ria-audit-login:staff")
+      Object.keys(sessionStorage)
+        .filter((key) => key.startsWith("eats-ria-audit-login:"))
+        .forEach((key) => sessionStorage.removeItem(key))
     }
     try {
       await signOut()

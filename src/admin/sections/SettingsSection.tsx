@@ -53,7 +53,8 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     const matchesEvent =
       auditEvent === "ALL" ||
       (auditEvent === "LOGIN" && ["LOGIN", "LOGOUT"].includes(record.event)) ||
-      (auditEvent === "STAFF_ACCOUNT" && record.event.startsWith("STAFF_ACCOUNT"))
+      (auditEvent === "STAFF_ACCOUNT" &&
+        (record.event.startsWith("STAFF_ACCOUNT") || record.event === "STAFF_PROFILE_UPDATED"))
     const text = `${record.fullName || ""} ${record.email || ""} ${record.targetEmail || ""} ${record.event || ""}`.toLowerCase()
     return matchesEvent && text.includes(auditSearch.trim().toLowerCase())
   })
