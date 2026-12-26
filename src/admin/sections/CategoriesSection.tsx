@@ -1,7 +1,7 @@
 import type { AdminCtx } from "../useAdminDashboard"
 
 export function CategoriesSection({ d }: { d: AdminCtx }) {
-  const { categoryNames, enabledCategories, setEnabledCategories } = d
+  const { categoryNames, enabledCategories, productSaving, saveCategories, setEnabledCategories } = d
 
   return (
     <section className="admin-panel category-management">
@@ -29,6 +29,17 @@ export function CategoriesSection({ d }: { d: AdminCtx }) {
           </label>
         </div>
       ))}
+      {categoryNames.length === 0 && (
+        <p className="admin-empty-copy">Add a product to create a category.</p>
+      )}
+      <button
+        type="button"
+        className="admin-primary-button"
+        disabled={productSaving || categoryNames.length === 0}
+        onClick={() => void saveCategories(enabledCategories)}
+      >
+        {productSaving ? "Saving categories…" : "Save category availability"}
+      </button>
     </section>
   )
 }

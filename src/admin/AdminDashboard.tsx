@@ -20,6 +20,7 @@ import { PaymentReceiptModal } from "./modals/PaymentReceiptModal"
 import { ReviewDetailModal } from "./modals/ReviewDetailModal"
 import { DeleteReviewModal } from "./modals/DeleteReviewModal"
 import { DeleteCustomerModal } from "./modals/DeleteCustomerModal"
+import { StaffAccountSection } from "./sections/StaffAccountSection"
 
 export function AdminDashboard(props: AdminDashboardProps) {
   const d = useAdminDashboard(props)
@@ -45,6 +46,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     workspaceRole,
     profileName,
     profileEmail,
+    profilePhoto,
   } = d
 
   return (
@@ -132,8 +134,13 @@ export function AdminDashboard(props: AdminDashboardProps) {
               aria-expanded={profileMenuOpen}
               onClick={() => setProfileMenuOpen((current) => !current)}
             >
-              {adminSettings.adminPhoto ? (
-                <img src={safeProductImage(String(adminSettings.adminPhoto))} alt="" />
+              {(workspaceRole === "STAFF" ? profilePhoto : adminSettings.adminPhoto) ? (
+                <img
+                  src={safeProductImage(
+                    String(workspaceRole === "STAFF" ? profilePhoto : adminSettings.adminPhoto),
+                  )}
+                  alt=""
+                />
               ) : (
                 <span>
                   {String(profileName || (workspaceRole === "STAFF" ? "Staff" : "Admin"))
@@ -152,7 +159,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   <span>{workspaceRole === "STAFF" ? "Staff account" : "Administrator account"}</span>
                   {profileEmail && <small>{profileEmail}</small>}
                 </div>
-                {workspaceRole === "ADMIN" && (
+                {workspaceRole === "ADMIN" ? (
                   <>
                     <button
                       onClick={() => {
@@ -171,6 +178,15 @@ export function AdminDashboard(props: AdminDashboardProps) {
                       Settings
                     </button>
                   </>
+                ) : (
+                  <button
+                    onClick={() => {
+                      navigateAdmin("Account Settings")
+                      setProfileMenuOpen(false)
+                    }}
+                  >
+                    Account Settings
+                  </button>
                 )}
                 <button onClick={onLogout}>Logout</button>
               </div>
@@ -214,6 +230,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
           <CustomersSection d={d} />
         ) : section === "System Administrator" || section === "Settings" ? (
           <SettingsSection d={d} />
+        ) : section === "Account Settings" && workspaceRole === "STAFF" ? (
+          <StaffAccountSection d={d} />
         ) : (
           <section className="admin-panel admin-section-placeholder">
             <span>

@@ -15,9 +15,12 @@ import { contactErrorMessage, isValidContact, readStoredArray } from "../utils/h
 
 export type AdminDashboardProps = {
   onLogout: () => void
+  onProfileUpdated?: (profile: { fullName: string; email: string; photo: string; contact: string }) => void
   workspaceRole?: "ADMIN" | "STAFF"
   profileName?: string
   profileEmail?: string
+  profilePhoto?: string
+  profileContact?: string
   orders: Order[]
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>
   catalog: Product[]
@@ -33,9 +36,12 @@ export type AdminDashboardProps = {
 
 export function useAdminDashboard({
   onLogout,
+  onProfileUpdated,
   workspaceRole = "ADMIN",
   profileName = workspaceRole === "STAFF" ? "Staff Account" : "Admin Ria",
   profileEmail = "",
+  profilePhoto = "",
+  profileContact = "",
   orders,
   setOrders,
   catalog,
@@ -59,6 +65,7 @@ export function useAdminDashboard({
     reviews: "Reviews",
     payments: "Payments",
     settings: "System Administrator",
+    "account-settings": "Account Settings",
   }
   const routeForSection: Record<string, string> = Object.fromEntries(
     Object.entries(sectionRoutes).map(([route, label]) => [label, route]),
@@ -68,15 +75,11 @@ export function useAdminDashboard({
     const pathMatch = window.location.pathname.match(/\/admin(?:\/([^/?#]+))?\/?$/)
     const route = hashMatch?.[1] || pathMatch?.[1] || "dashboard"
     const resolved = sectionRoutes[route] || "Dashboard"
-    if (workspaceRole === "STAFF" && ["Customer Management", "System Administrator", "Business and Sales Analytics"].includes(resolved)) {
+    if (workspaceRole === "STAFF") {
+      if (["Orders", "Order Status", "Payments", "Products", "Categories", "Account Settings"].includes(resolved)) {
+        return resolved
+      }
       return "Orders"
-    }
-    if (workspaceRole === "ADMIN" && ![
-      "Business and Sales Analytics",
-      "Customer Management",
-      "System Administrator",
-    ].includes(resolved)) {
-      return "Business and Sales Analytics"
     }
     return resolved
   }
@@ -110,7 +113,17 @@ export function useAdminDashboard({
   const [staffLoading, setStaffLoading] = useState(false)
   const [staffError, setStaffError] = useState("")
   const [auditRecords, setAuditRecords] = useState<
-    { event: string; email: string; fullName: string; role: string; targetEmail?: string; targetName?: string; timestamp: string }[]
+    {
+      event: string
+      email: string
+      fullName: string
+      role: string
+      targetUserId?: string
+      targetEmail?: string
+      targetName?: string
+      targetStatus?: "ACTIVE" | "DISABLED" | "DELETED"
+      timestamp: string
+    }[]
   >([])
   const [auditLoading, setAuditLoading] = useState(false)
   const [customers, setCustomers] = useState<AccountProfile[]>([])
@@ -361,13 +374,16 @@ export function useAdminDashboard({
   const [manualItems, setManualItems] = useState<CartItem[]>([])
   const adminGroups: [string, [string, IconName][]][] = workspaceRole === "STAFF"
     ? [
-        ["OPERATIONS", [
-          ["Orders", "bag"],
-          ["Order Status", "truck"],
+        ["PRODUCT & CATEGORY MANAGEMENT", [
           ["Products", "cake"],
           ["Categories", "sparkle"],
+        ]],
+        ["ORDER & PAYMENT MANAGEMENT", [
+          ["Orders", "bag"],
           ["Payments", "check"],
-          ["Reviews", "star"],
+        ]],
+        ["ACCOUNT", [
+          ["Account Settings", "user"],
         ]],
       ]
     : [
@@ -384,15 +400,17 @@ export function useAdminDashboard({
       setReviewsLoading(false)
       return
     }
-    void apiRequest<{ customers: AccountProfile[] }>("/admin/customers")
-      .then((result) =>
-        setCustomers(result.customers.filter((customer) => customer.role === "CUSTOMER")),
-      )
-      .catch((error) =>
-        setBackendUnavailable(
-          error instanceof Error ? error.message : "The backend could not be reached.",
-        ),
-      )
+    if (workspaceRole === "ADMIN") {
+      void apiRequest<{ customers: AccountProfile[] }>("/admin/customers")
+        .then((result) =>
+          setCustomers(result.customers.filter((customer) => customer.role === "CUSTOMER")),
+        )
+        .catch((error) =>
+          setBackendUnavailable(
+            error instanceof Error ? error.message : "The backend could not be reached.",
+          ),
+        )
+    }
     void apiRequest<{ business: Record<string, string | boolean> }>("/store")
       .then((result) => {
         if (result.business && Object.keys(result.business).length) {
@@ -407,7 +425,7 @@ export function useAdminDashboard({
           error instanceof Error ? error.message : "The backend could not be reached.",
         ),
       )
-  }, [developmentPreview])
+  }, [developmentPreview, workspaceRole])
   useEffect(() => {
     if (developmentPreview || section !== "Reviews") return
     const loadAdminReviews = () => {
@@ -974,6 +992,49 @@ export function useAdminDashboard({
       setProductSaving(false)
     }
   }
+  const saveCatalog = async (nextCatalog: Product[], successMessage: string) => {
+    setProductSaving(true)
+    setProductError("")
+    try {
+      await apiRequest("/admin/store", {
+        method: "PUT",
+        body: JSON.stringify({
+          catalog: nextCatalog,
+          categories: enabledCategories,
+        }),
+      })
+      setCatalog(nextCatalog)
+      setAdminNotice(successMessage)
+      return true
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Catalog changes could not be saved."
+      setProductError(message)
+      setAdminNotice(message)
+      return false
+    } finally {
+      setProductSaving(false)
+    }
+  }
+  const saveCategories = async (nextCategories: Record<string, boolean>) => {
+    setProductSaving(true)
+    setProductError("")
+    try {
+      await apiRequest("/admin/store", {
+        method: "PUT",
+        body: JSON.stringify({ categories: nextCategories }),
+      })
+      setEnabledCategories(nextCategories)
+      setAdminNotice("Category availability saved.")
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Category availability could not be saved."
+      setProductError(message)
+      setAdminNotice(message)
+    } finally {
+      setProductSaving(false)
+    }
+  }
   const createManualOrder = async () => {
     if (
       !manualOrder.customerName ||
@@ -1246,6 +1307,9 @@ export function useAdminDashboard({
     workspaceRole,
     profileName,
     profileEmail,
+    profilePhoto,
+    profileContact,
+    onProfileUpdated,
     addManualItem,
     addOrderOpen,
     addProductOpen,
@@ -1341,6 +1405,8 @@ export function useAdminDashboard({
     reviewsError,
     reviewsLoading,
     saveIngredientAvailability,
+    saveCatalog,
+    saveCategories,
     saveOrderEdits,
     section,
     selectSettingsPhoto,

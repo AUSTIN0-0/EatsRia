@@ -465,15 +465,32 @@ export default function App() {
       body: JSON.stringify({ event: "LOGIN" }),
     }).catch(() => {})
   }
-  const logoutSession = () => {
+  const logoutSession = async () => {
+    let logoutIssue = ""
     if (authRole === "STAFF") {
-      void apiRequest("/auth/audit-event", {
-        method: "POST",
-        body: JSON.stringify({ event: "LOGOUT" }),
-      }).catch(() => {})
+      try {
+        await apiRequest("/auth/audit-event", {
+          method: "POST",
+          body: JSON.stringify({ event: "LOGOUT" }),
+        })
+      } catch (error) {
+        logoutIssue =
+          error instanceof Error
+            ? `Sign-out audit could not be recorded: ${error.message}`
+            : "Sign-out audit could not be recorded."
+      }
       sessionStorage.removeItem("eats-ria-audit-login:staff")
     }
-    void signOut()
+    try {
+      await signOut()
+    } catch (error) {
+      logoutIssue = [
+        logoutIssue,
+        error instanceof Error ? `Sign-out failed: ${error.message}` : "Sign-out failed.",
+      ]
+        .filter(Boolean)
+        .join(" ")
+    }
     localStorage.removeItem("eats-ria-remember")
     setAuthRole("GUEST")
     setGuestShopping(false)
@@ -486,6 +503,7 @@ export default function App() {
     sessionStorage.removeItem("eats-ria-guest-shopping")
     sessionStorage.removeItem("eats-ria-guest-cart")
     sessionStorage.removeItem("eats-ria-guest-selected-cart-items")
+    setNotice(logoutIssue || "You have been logged out.")
   }
   const openReceipt = async (order: Order) => {
     setReceiptOrder(order)
@@ -769,8 +787,19 @@ export default function App() {
         workspaceRole={adminAuthenticated ? "ADMIN" : "STAFF"}
         profileName={profile.fullName}
         profileEmail={profile.email}
+        profilePhoto={profile.photo}
+        profileContact={profile.contact}
+        onProfileUpdated={(updated) =>
+          setProfile((current) => ({
+            ...current,
+            fullName: updated.fullName,
+            email: updated.email,
+            photo: updated.photo,
+            contact: updated.contact,
+          }))
+        }
         onLogout={() => {
-          logoutSession()
+          void logoutSession()
           window.history.replaceState(null, "", window.location.pathname + window.location.search)
           setPage("home")
         }}

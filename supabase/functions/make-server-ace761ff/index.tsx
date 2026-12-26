@@ -328,6 +328,10 @@ app.post(`${PREFIX}/auth/audit-event`, async (c) => {
       email: String(auth.user.email || ""),
       fullName: auth.profile.fullName,
       role: "STAFF",
+      targetUserId: auth.user.id,
+      targetEmail: String(auth.user.email || ""),
+      targetName: auth.profile.fullName,
+      targetStatus: auth.profile.active ? "ACTIVE" : "DISABLED",
       timestamp: now,
     },
   );
@@ -372,6 +376,14 @@ app.put(`${PREFIX}/account/profile`, async (c) => {
     updatedAt: new Date().toISOString(),
   };
   await kv.set(`profile:${auth.user.id}`, profile);
+  await adminClient().auth.admin.updateUserById(auth.user.id, {
+    user_metadata: {
+      ...(auth.user.user_metadata || {}),
+      full_name: profile.fullName,
+      contact: profile.contact,
+      avatar_url: profile.photo,
+    },
+  });
   return c.json({ profile });
 });
 
@@ -725,6 +737,74 @@ app.delete(`${PREFIX}/admin/reviews/:productId/:userId`, async (c) => {
   return c.json({ success: true });
 });
 
+app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
+  const auth = await requireOperations(c);
+  if ("response" in auth) return auth.response;
+  const userId = c.req.param("userId");
+  const orderId = c.req.param("orderId");
+  const key = `order:${userId}:${orderId}`;
+  const existing = await kv.get(key);
+  if (
+    !existing ||
+    String(existing.userId || "") !== userId ||
+    String(existing.id || "") !== orderId
+  ) {
+    return c.json({ error: "Order not found." }, 404);
+  }
+  if (
+    !["PENDING PAYMENT VERIFICATION", "PENDING ADMIN CONFIRMATION"].includes(existing.status)
+  ) {
+    return c.json({ error: "This order is no longer awaiting verification." }, 409);
+  }
+  const data = await body(c);
+  const unexpected = Object.keys(data).filter(
+    (field) => field !== "verifiedDownpaymentAmount",
+  );
+  if (unexpected.length) {
+    return c.json({ error: "Unexpected confirmation details." }, 400);
+  }
+  const paymentMethod = String(existing.paymentMethod || "");
+  const total = Number(existing.total || 0);
+  const now = new Date().toISOString();
+  if (paymentMethod === "COD/COP") {
+    const order = {
+      ...existing,
+      status: "ORDER CONFIRMED",
+      paymentStatus: "COD/COP",
+      requiredDownpayment: 0,
+      verifiedDownpayment: 0,
+      remainingBalance: total,
+      approvedAt: now,
+      updatedAt: now,
+    };
+    await kv.set(key, order);
+    return c.json({ order: orderResponse(order) });
+  }
+  if (!existing.paymentProofPath) {
+    return c.json({ error: "A payment receipt must exist before downpayment approval." }, 409);
+  }
+  const amount = Number(data.verifiedDownpaymentAmount);
+  const required = Math.ceil(total * 10) / 100;
+  if (!Number.isFinite(amount) || amount < required || amount > total) {
+    return c.json(
+      { error: `Verified downpayment must be between ₱${required.toLocaleString()} and ₱${total.toLocaleString()}.` },
+      400,
+    );
+  }
+  const order = {
+    ...existing,
+    status: "ORDER CONFIRMED",
+    paymentStatus: "DOWNPAYMENT VERIFIED",
+    requiredDownpayment: required,
+    verifiedDownpayment: amount,
+    remainingBalance: Math.max(0, total - amount),
+    approvedAt: now,
+    updatedAt: now,
+  };
+  await kv.set(key, order);
+  return c.json({ order: orderResponse(order) });
+});
+
 app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
   const auth = await requireOperations(c);
   if ("response" in auth) return auth.response;
@@ -1062,6 +1142,7 @@ app.patch(`${PREFIX}/admin/staff/:userId`, async (c) => {
     targetUserId: profile.userId,
     targetEmail: profile.email,
     targetName: fullName,
+    targetStatus: profile.active ? "ACTIVE" : "DISABLED",
     timestamp: now,
   });
   return c.json({ staff: updated });
@@ -1092,6 +1173,7 @@ app.patch(`${PREFIX}/admin/staff/:userId/status`, async (c) => {
     targetUserId: profile.userId,
     targetEmail: profile.email,
     targetName: profile.fullName,
+    targetStatus: active ? "ACTIVE" : "DISABLED",
     timestamp: now,
   });
   return c.json({ staff: updated });
@@ -1136,6 +1218,7 @@ app.delete(`${PREFIX}/admin/staff/:userId`, async (c) => {
     targetUserId: profile.userId,
     targetEmail: profile.email,
     targetName: profile.fullName,
+    targetStatus: "DELETED",
     timestamp: now,
   });
   return c.json({ success: true });

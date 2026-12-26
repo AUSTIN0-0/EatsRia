@@ -287,7 +287,7 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
           </div>
           {!selectedOrder.isHistorical && isAwaitingApproval(selectedOrder) && (
             <div className="admin-payment-proof">
-              <strong>Admin approval required</strong>
+              <strong>Payment verification required</strong>
               {selectedOrder.paymentMethod === "COD/COP" ? (
                 <p>No downpayment required. Review order details, then approve.</p>
               ) : (

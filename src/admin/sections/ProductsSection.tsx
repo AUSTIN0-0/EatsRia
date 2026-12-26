@@ -1,7 +1,8 @@
-import { apiRequest } from "../../lib/backend"
+import { useState } from "react"
 
 import { safeProductImage } from "../../utils/helpers"
-import { Button } from "../../components/ui"
+import { Button, Icon } from "../../components/ui"
+import type { Product } from "../../types"
 
 import {
   EATS_RIA_FLAVOR_FALLBACK_IMAGES,
@@ -11,6 +12,9 @@ import {
 import type { AdminCtx } from "../useAdminDashboard"
 
 export function ProductsSection({ d }: { d: AdminCtx }) {
+  const [selectedCategory, setSelectedCategory] = useState("All")
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
+  const [editingDraft, setEditingDraft] = useState<Product | null>(null)
   const {
     catalog,
     categoryNames,
@@ -24,15 +28,54 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
     ingredientNotice,
     ingredientSaving,
     removeFlavorImage,
+    productSaving,
+    productError,
     saveIngredientAvailability,
+    saveCatalog,
     setAddProductOpen,
-    setAdminNotice,
-    setCatalog,
     setIngredientDraft,
     setProductDraft,
     setProductError,
     uploadFlavorImage,
   } = d
+  const displayedProducts =
+    selectedCategory === "All"
+      ? catalog
+      : catalog.filter((product) => product.category === selectedCategory)
+
+  const editProduct = (product: Product) => {
+    setEditingProduct(product)
+    setEditingDraft({ ...product })
+    setProductError("")
+  }
+
+  const saveProduct = async () => {
+    if (!editingDraft || !editingProduct) return
+    if (
+      !editingDraft.name.trim() ||
+      !editingDraft.category.trim() ||
+      !Number.isFinite(editingDraft.price) ||
+      editingDraft.price < 0 ||
+      (editingDraft.stock !== undefined &&
+        (!Number.isInteger(editingDraft.stock) || editingDraft.stock < 0))
+    ) {
+      setProductError("Enter a product name, category, valid price, and non-negative whole-number stock.")
+      return
+    }
+    const nextCatalog = catalog.map((item) =>
+      item.id === editingProduct.id ? editingDraft : item,
+    )
+    if (await saveCatalog(nextCatalog, `${editingDraft.name} was updated.`)) {
+      setEditingProduct(null)
+      setEditingDraft(null)
+    }
+  }
+
+  const closeEditor = () => {
+    setEditingProduct(null)
+    setEditingDraft(null)
+    setProductError("")
+  }
 
   return (
     <section className="admin-panel product-management">
@@ -54,6 +97,8 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
           Add product
         </Button>
       </div>
+      <details className="staff-inventory-options">
+        <summary>Shared flavor, frosting &amp; image settings</summary>
       <section className="eatsria-ingredient-manager" aria-label="Flavor and frosting availability">
         <div>
           <span className="product-category">Testing inventory controls</span>
@@ -169,131 +214,124 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
           </p>
         )}
       </section>
-      <div className="product-admin-list">
-        {catalog.map((product) => (
-          <article key={product.id}>
-            <img src={safeProductImage(product.image)} alt={product.name} />
-            <div className="product-admin-fields">
+      </details>
+      <div className="staff-product-browser">
+        <div className="staff-product-filters" role="group" aria-label="Filter products by category">
+          {["All", ...categoryNames].map((category) => (
+            <button
+              key={category}
+              type="button"
+              aria-pressed={selectedCategory === category}
+              className={selectedCategory === category ? "active" : ""}
+              onClick={() => setSelectedCategory(category)}
+            >
+              <span>{category}</span>
+              <span className="staff-product-filter-count">
+                {category === "All"
+                  ? catalog.length
+                  : catalog.filter((product) => product.category === category).length}
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="staff-product-result-count" role="status">
+          Showing {displayedProducts.length} {displayedProducts.length === 1 ? "product" : "products"}
+          {selectedCategory !== "All" ? ` in ${selectedCategory}` : ""}
+        </p>
+        <div className="staff-product-grid">
+          {displayedProducts.map((product) => (
+            <button
+              type="button"
+              className="staff-product-card"
+              key={product.id}
+              onClick={() => editProduct(product)}
+              aria-label={`Edit ${product.name}`}
+            >
+              <img src={safeProductImage(product.image)} alt="" />
+              <strong>{product.name}</strong>
+            </button>
+          ))}
+        </div>
+        {displayedProducts.length === 0 && (
+          <p className="admin-empty-copy">No products in this category.</p>
+        )}
+      </div>
+      {editingProduct && editingDraft && (
+        <div className="overlay staff-product-editor-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closeEditor()
+        }}>
+          <section
+            className="admin-product-dialog staff-product-editor"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-product-editor-title"
+          >
+            <button type="button" className="modal-close" onClick={closeEditor} aria-label="Close product editor"><Icon name="close" /></button>
+            <span className="eyebrow">Product details</span>
+            <h2 id="staff-product-editor-title">Edit Product</h2>
+            <div className="admin-product-form">
               <label>
                 Product name
-                <input
-                  value={product.name}
-                  onChange={(event) =>
-                    setCatalog((current) =>
-                      current.map((item) =>
-                        item.id === product.id ? { ...item, name: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
+                <input value={editingDraft.name} onChange={(event) => setEditingDraft({ ...editingDraft, name: event.target.value })} />
               </label>
               <label>
                 Category
-                <select
-                  value={product.category}
-                  onChange={(event) =>
-                    setCatalog((current) =>
-                      current.map((item) =>
-                        item.id === product.id ? { ...item, category: event.target.value } : item,
-                      ),
-                    )
-                  }
-                >
-                  {categoryNames.map((category) => (
-                    <option key={category}>{category}</option>
+                <select value={editingDraft.category} onChange={(event) => setEditingDraft({ ...editingDraft, category: event.target.value })}>
+                  {[...new Set([...categoryNames, editingDraft.category])].map((category) => (
+                    <option key={category} value={category}>{category}</option>
                   ))}
                 </select>
               </label>
-              <label className="product-description-field">
+              <label className="full">
                 Description
-                <textarea
-                  value={product.description}
-                  onChange={(event) =>
-                    setCatalog((current) =>
-                      current.map((item) =>
-                        item.id === product.id
-                          ? { ...item, description: event.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                />
+                <textarea rows={3} value={editingDraft.description} onChange={(event) => setEditingDraft({ ...editingDraft, description: event.target.value })} />
               </label>
               <label>
                 Price
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={product.price}
-                  onChange={(event) =>
-                    setCatalog((current) =>
-                      current.map((item) =>
-                        item.id === product.id
-                          ? { ...item, price: Math.max(0, Number(event.target.value)) }
-                          : item,
-                      ),
-                    )
-                  }
-                />
+                <input type="number" min="0" step="0.01" value={editingDraft.price} onChange={(event) => setEditingDraft({ ...editingDraft, price: Math.max(0, Number(event.target.value)) })} />
+              </label>
+              <label>
+                Stock quantity
+                <input type="number" min="0" step="1" value={editingDraft.stock ?? ""} onChange={(event) => setEditingDraft({ ...editingDraft, stock: event.target.value === "" ? undefined : Math.max(0, Number(event.target.value)) })} />
+              </label>
+              <label className="full">
+                Flavors or variants
+                <input value={(editingDraft.flavors || []).join(", ")} onChange={(event) => setEditingDraft({ ...editingDraft, flavors: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />
+              </label>
+              <div className="product-image-upload full">
+                <div className="product-image-preview"><img src={safeProductImage(editingDraft.image)} alt="Product preview" /></div>
+                <label>
+                  Product image
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+                      setProductError("Choose a JPG, PNG, or WebP image up to 2 MB.")
+                      return
+                    }
+                    const reader = new FileReader()
+                    reader.onload = () => setEditingDraft((current) => current ? { ...current, image: String(reader.result) } : current)
+                    reader.onerror = () => setProductError("The selected image could not be read.")
+                    reader.readAsDataURL(file)
+                  }} />
+                </label>
+              </div>
+              <label className="product-availability full">
+                <input type="checkbox" checked={editingDraft.available !== false} onChange={(event) => setEditingDraft({ ...editingDraft, available: event.target.checked })} />
+                Available in the customer menu
               </label>
             </div>
-            <label>
-              Change image
-              <input
-                type="file"
-                accept="image/png,image/jpeg"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  if (!file) return
-                  const reader = new FileReader()
-                  reader.onload = () =>
-                    setCatalog((current) =>
-                      current.map((item) =>
-                        item.id === product.id ? { ...item, image: String(reader.result) } : item,
-                      ),
-                    )
-                  reader.readAsDataURL(file)
-                }}
-              />
-            </label>
-            <label className="availability-toggle">
-              <input
-                type="checkbox"
-                checked={product.available !== false}
-                onChange={(event) =>
-                  setCatalog((current) =>
-                    current.map((item) =>
-                      item.id === product.id ? { ...item, available: event.target.checked } : item,
-                    ),
-                  )
-                }
-              />{" "}
-              Available
-            </label>
-            <button
-              className="delete-product"
-              onClick={async () => {
-                const nextCatalog = catalog.filter((item) => item.id !== product.id)
-                try {
-                  await apiRequest("/admin/store", {
-                    method: "PUT",
-                    body: JSON.stringify({ catalog: nextCatalog }),
-                  })
-                  setCatalog(nextCatalog)
-                  setAdminNotice(`${product.name} was deleted.`)
-                } catch (error) {
-                  setAdminNotice(
-                    error instanceof Error ? error.message : "The product could not be deleted.",
-                  )
-                }
-              }}
-            >
-              Delete
-            </button>
-          </article>
-        ))}
-      </div>
+            {productError && <p className="admin-form-error" role="alert">{productError}</p>}
+            <div className="admin-dialog-actions">
+              <Button variant="ghost" disabled={productSaving || developmentPreview} onClick={async () => {
+                if (await saveCatalog(catalog.filter((item) => item.id !== editingProduct.id), `${editingProduct.name} was removed.`)) closeEditor()
+              }}>Remove product</Button>
+              <Button variant="secondary" disabled={productSaving} onClick={closeEditor}>Cancel</Button>
+              <Button disabled={productSaving || developmentPreview} onClick={() => void saveProduct()}>{productSaving ? "Saving…" : "Save product"}</Button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   )
 }
