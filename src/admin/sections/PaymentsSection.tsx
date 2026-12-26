@@ -11,7 +11,7 @@ export function PaymentsSection({ d }: { d: AdminCtx }) {
     <section className="admin-panel payment-management">
       <div className="admin-panel-heading">
         <div>
-          <span>Verification queue</span>
+          <span>Verification and payment history</span>
           <h2>Customer payments</h2>
         </div>
       </div>

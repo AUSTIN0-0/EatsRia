@@ -52,7 +52,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
   const filteredAuditRecords = auditRecords.filter((record) => {
     const matchesEvent =
       auditEvent === "ALL" ||
-      (auditEvent === "LOGIN" && record.event === "LOGIN") ||
+      (auditEvent === "LOGIN" && ["LOGIN", "LOGOUT"].includes(record.event)) ||
       (auditEvent === "STAFF_ACCOUNT" && record.event.startsWith("STAFF_ACCOUNT"))
     const text = `${record.fullName || ""} ${record.email || ""} ${record.targetEmail || ""} ${record.event || ""}`.toLowerCase()
     return matchesEvent && text.includes(auditSearch.trim().toLowerCase())
@@ -222,15 +222,50 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
           <p className="admin-empty-copy">No login or staff account events have been recorded.</p>
         )}
         <div className="admin-audit-list">
-          {filteredAuditRecords.map((record, index) => (
+          {filteredAuditRecords.map((record, index) => {
+            const targetStaff = staffAccounts.find((staff) =>
+              record.targetUserId
+                ? staff.userId === record.targetUserId
+                : staff.email.toLowerCase() ===
+                  (record.targetEmail || record.email).toLowerCase(),
+            )
+            const targetStatus =
+              record.targetStatus ||
+              (record.event === "STAFF_ACCOUNT_DELETED"
+                ? "DELETED"
+                : record.event === "STAFF_ACCOUNT_ENABLED"
+                  ? "ACTIVE"
+                  : record.event === "STAFF_ACCOUNT_DISABLED"
+                    ? "DISABLED"
+                    : targetStaff
+                      ? targetStaff.active
+                        ? "ACTIVE"
+                        : "DISABLED"
+                      : undefined)
+            return (
             <article key={`${record.timestamp}-${index}`}>
               <div>
                 <strong>
                   {record.event === "LOGIN"
                     ? `${record.fullName || record.email} signed in`
-                    : record.event.split("_").join(" ").toLowerCase()}
+                    : record.event === "LOGOUT"
+                      ? `${record.fullName || record.email} signed out`
+                      : record.event.split("_").join(" ").toLowerCase()}
                 </strong>
-                <span>{record.targetEmail ? `Target: ${record.targetEmail}` : record.email}</span>
+                <span className="audit-target">
+                  {record.targetName || record.targetEmail
+                    ? `${record.targetName || "Staff account"}${record.targetEmail ? ` · ${record.targetEmail}` : ""}`
+                    : record.fullName || record.email}
+                  {targetStatus && (
+                    <b className={`audit-account-status audit-account-status-${targetStatus.toLowerCase()}`}>
+                      {targetStatus === "ACTIVE"
+                        ? "Active"
+                        : targetStatus === "DISABLED"
+                          ? "Disabled"
+                          : "Deleted"}
+                    </b>
+                  )}
+                </span>
               </div>
               <b>{record.role}</b>
               <time>
@@ -239,7 +274,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
                   : "Unknown time"}
               </time>
             </article>
-          ))}
+          )})}
         </div>
       </fieldset>
       <fieldset className="admin-photo-settings">

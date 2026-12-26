@@ -724,6 +724,16 @@ export function registerRelationalRoutes(
       contact: String(data.contact),
       photo_url: typeof data.photo === "string" ? data.photo : String(auth.profile.photo_url || ""),
     }).eq("user_id", auth.user.id).select().single();
+    if (!result.error) {
+      await adminClient().auth.admin.updateUserById(auth.user.id, {
+        user_metadata: {
+          ...(auth.user.user_metadata || {}),
+          full_name: String(data.fullName).trim(),
+          contact: String(data.contact),
+          avatar_url: typeof data.photo === "string" ? data.photo : "",
+        },
+      });
+    }
     return result.error
       ? databaseError(c, result.error, "Profile could not be saved.")
       : c.json({ profile: profileResponse(result.data) });
