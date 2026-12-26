@@ -118,6 +118,8 @@ const requireOperations = async (c: any) => {
 const required = (data: Record<string, unknown>, fields: string[]) =>
   fields.filter((field) => !String(data[field] ?? "").trim());
 const validContact = (value: unknown) => /^\d{11}$/.test(String(value ?? ""));
+const validEmail = (value: unknown) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? "").trim());
 const contactError = "Contact number must contain exactly 11 digits. Numbers only.";
 const ORDER_STATUSES = [
   "PENDING PAYMENT VERIFICATION",
@@ -304,6 +306,32 @@ app.get(`${PREFIX}/auth/me`, async (c) => {
   const auth = await requireUser(c);
   if ("response" in auth) return auth.response;
   return c.json({ user: { id: auth.user.id, email: auth.user.email }, profile: auth.profile });
+});
+
+app.post(`${PREFIX}/auth/audit-event`, async (c) => {
+  const auth = await requireUser(c);
+  if ("response" in auth) return auth.response;
+  if (auth.profile.role !== "STAFF") {
+    return c.json({ success: true });
+  }
+  const data = await body(c);
+  const event = String(data.event || "");
+  if (!["LOGIN", "LOGOUT"].includes(event)) {
+    return c.json({ error: "Invalid audit event." }, 400);
+  }
+  const now = new Date().toISOString();
+  await kv.set(
+    `audit:${now}:${auth.user.id}:${crypto.randomUUID()}`,
+    {
+      event,
+      userId: auth.user.id,
+      email: String(auth.user.email || ""),
+      fullName: auth.profile.fullName,
+      role: "STAFF",
+      timestamp: now,
+    },
+  );
+  return c.json({ success: true });
 });
 
 app.get(`${PREFIX}/store`, async (c) => {
@@ -914,6 +942,217 @@ app.get(`${PREFIX}/admin/customers`, async (c) => {
   const auth = await requireAdmin(c);
   if ("response" in auth) return auth.response;
   return c.json({ customers: await kv.getByPrefix("profile:") });
+});
+
+app.get(`${PREFIX}/admin/staff`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const profiles = await kv.getByPrefix("profile:");
+  return c.json({
+    staff: profiles.filter((profile: Profile) => profile.role === "STAFF"),
+  });
+});
+
+app.post(`${PREFIX}/admin/staff`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const data = await body(c);
+  const email = String(data.email || "").trim().toLowerCase();
+  const password = String(data.password || "");
+  const fullName = String(data.fullName || "").trim();
+  const contact = String(data.contact || "").trim();
+  if (!validEmail(email) || !fullName || !validContact(contact)) {
+    return c.json({
+      error: "Enter a valid name, email address, and 11-digit contact number.",
+    }, 400);
+  }
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+    return c.json({
+      error: "Password must contain at least 8 characters, one uppercase letter, and one special character.",
+    }, 400);
+  }
+  const existingProfiles = await kv.getByPrefix("profile:");
+  if (existingProfiles.some((profile: Profile) =>
+    String(profile.email || "").toLowerCase() === email
+  )) {
+    return c.json({ error: "An account with this email already exists." }, 409);
+  }
+  const created = await adminClient().auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    app_metadata: { role: "STAFF" },
+    user_metadata: { full_name: fullName, contact, role: "STAFF" },
+  });
+  if (created.error || !created.data.user) {
+    const message = String(created.error?.message || "").toLowerCase();
+    return c.json({
+      error: message.includes("already") || message.includes("exists")
+        ? "An account with this email already exists."
+        : "The staff account could not be created.",
+    }, 400);
+  }
+  const now = new Date().toISOString();
+  const profile: Profile = {
+    userId: created.data.user.id,
+    role: "STAFF",
+    email,
+    fullName,
+    contact,
+    photo: "",
+    active: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await kv.mset(
+    [`profile:${profile.userId}`, `addresses:${profile.userId}`, `cart:${profile.userId}`],
+    [profile, [], []],
+  );
+  await kv.set(`audit:${now}:${profile.userId}:${crypto.randomUUID()}`, {
+    event: "STAFF_ACCOUNT_CREATED",
+    userId: auth.profile.userId,
+    actorEmail: auth.profile.email,
+    email: auth.profile.email,
+    fullName: auth.profile.fullName,
+    role: "STAFF",
+    targetUserId: profile.userId,
+    targetEmail: profile.email,
+    targetName: profile.fullName,
+    timestamp: now,
+  });
+  return c.json({ staff: profile }, 201);
+});
+
+app.patch(`${PREFIX}/admin/staff/:userId`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const profile = await getProfile(c.req.param("userId"));
+  if (!profile || profile.role !== "STAFF") {
+    return c.json({ error: "Staff account not found." }, 404);
+  }
+  const data = await body(c);
+  const fullName = String(data.fullName || "").trim();
+  const contact = String(data.contact || "").trim();
+  const password = String(data.password || "");
+  if (!fullName || !validContact(contact)) {
+    return c.json({ error: "Enter a valid staff name and 11-digit contact number." }, 400);
+  }
+  if (password && (password.length < 8 || !/[A-Z]/.test(password) || !/[^A-Za-z0-9]/.test(password))) {
+    return c.json({ error: "Password must contain at least 8 characters, one uppercase letter, and one special character." }, 400);
+  }
+  const now = new Date().toISOString();
+  const updated = { ...profile, fullName, contact, updatedAt: now };
+  await kv.set(`profile:${profile.userId}`, updated);
+  const authUpdate: Record<string, unknown> = {
+    user_metadata: { full_name: fullName, contact, role: "STAFF" },
+  };
+  if (password) authUpdate.password = password;
+  const authResult = await adminClient().auth.admin.updateUserById(profile.userId, authUpdate);
+  if (authResult.error) {
+    await kv.set(`profile:${profile.userId}`, profile);
+    return c.json({ error: "The staff account could not be updated." }, 400);
+  }
+  await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
+    event: "STAFF_PROFILE_UPDATED",
+    userId: auth.profile.userId,
+    actorEmail: auth.profile.email,
+    email: auth.profile.email,
+    fullName: auth.profile.fullName,
+    role: "STAFF",
+    targetUserId: profile.userId,
+    targetEmail: profile.email,
+    targetName: fullName,
+    timestamp: now,
+  });
+  return c.json({ staff: updated });
+});
+
+app.patch(`${PREFIX}/admin/staff/:userId/status`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const profile = await getProfile(c.req.param("userId"));
+  if (!profile || profile.role !== "STAFF") {
+    return c.json({ error: "Staff account not found." }, 404);
+  }
+  const data = await body(c);
+  const active = data.active === true;
+  const now = new Date().toISOString();
+  const updated = { ...profile, active, updatedAt: now };
+  await kv.set(`profile:${profile.userId}`, updated);
+  await adminClient().auth.admin.updateUserById(profile.userId, {
+    ban_duration: active ? "none" : "876000h",
+  });
+  await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
+    event: active ? "STAFF_ACCOUNT_ENABLED" : "STAFF_ACCOUNT_DISABLED",
+    userId: auth.profile.userId,
+    actorEmail: auth.profile.email,
+    email: auth.profile.email,
+    fullName: auth.profile.fullName,
+    role: "STAFF",
+    targetUserId: profile.userId,
+    targetEmail: profile.email,
+    targetName: profile.fullName,
+    timestamp: now,
+  });
+  return c.json({ staff: updated });
+});
+
+app.delete(`${PREFIX}/admin/staff/:userId`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const data = await body(c);
+  const adminPassword = String(data.adminPassword || "");
+  if (!adminPassword) {
+    return c.json({ error: "Administrator password is required." }, 400);
+  }
+  const verification = await adminClient().auth.signInWithPassword({
+    email: auth.profile.email,
+    password: adminPassword,
+  });
+  if (verification.error || !verification.data.session) {
+    return c.json({ error: "Administrator password is incorrect." }, 401);
+  }
+  const profile = await getProfile(c.req.param("userId"));
+  if (!profile || profile.role !== "STAFF") {
+    return c.json({ error: "Staff account not found." }, 404);
+  }
+  const deleted = await adminClient().auth.admin.deleteUser(profile.userId);
+  if (deleted.error) {
+    return c.json({ error: "The staff authentication account could not be deleted." }, 400);
+  }
+  await kv.mdel([
+    `profile:${profile.userId}`,
+    `addresses:${profile.userId}`,
+    `cart:${profile.userId}`,
+  ]);
+  const now = new Date().toISOString();
+  await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
+    event: "STAFF_ACCOUNT_DELETED",
+    userId: auth.profile.userId,
+    actorEmail: auth.profile.email,
+    email: auth.profile.email,
+    fullName: auth.profile.fullName,
+    role: "STAFF",
+    targetUserId: profile.userId,
+    targetEmail: profile.email,
+    targetName: profile.fullName,
+    timestamp: now,
+  });
+  return c.json({ success: true });
+});
+
+app.get(`${PREFIX}/admin/audit-log`, async (c) => {
+  const auth = await requireAdmin(c);
+  if ("response" in auth) return auth.response;
+  const records = await kv.getByPrefix("audit:");
+  const staffRecords = records.filter((record: any) =>
+    record.role === "STAFF" ||
+    String(record.event || "").startsWith("STAFF_")
+  );
+  staffRecords.sort((a: any, b: any) =>
+    String(b.timestamp || "").localeCompare(String(a.timestamp || ""))
+  );
+  return c.json({ records: staffRecords.slice(0, 200) });
 });
 
 app.patch(`${PREFIX}/admin/customers/:userId`, async (c) => {

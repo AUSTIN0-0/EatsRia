@@ -43,6 +43,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setSidebarCollapsed,
     sidebarCollapsed,
     workspaceRole,
+    profileName,
+    profileEmail,
   } = d
 
   return (
@@ -82,8 +84,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
           </button>
         </div>
         <nav>
-          {adminGroups.map(([group, items]) => (
-            <div className="admin-nav-group" key={group}>
+          {adminGroups.map(([group, items], groupIndex) => (
+            <div className="admin-nav-group" key={`${group || "module"}-${groupIndex}`}>
               {group && <div className="admin-nav-heading" aria-hidden="true"><span>{group}</span></div>}
               <div className="admin-nav-items open">
                 {items.map(([label, icon]) => (
@@ -133,27 +135,43 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {adminSettings.adminPhoto ? (
                 <img src={safeProductImage(String(adminSettings.adminPhoto))} alt="" />
               ) : (
-                <span>AR</span>
+                <span>
+                  {String(profileName || (workspaceRole === "STAFF" ? "Staff" : "Admin"))
+                    .split(/\s+/)
+                    .map((part) => part[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
               )}
             </button>
             {profileMenuOpen && (
               <div className="admin-profile-menu">
-                <button
-                  onClick={() => {
-                    navigateAdmin("Settings")
-                    setProfileMenuOpen(false)
-                  }}
-                >
-                  Profile
-                </button>
-                <button
-                  onClick={() => {
-                    navigateAdmin("Settings")
-                    setProfileMenuOpen(false)
-                  }}
-                >
-                  Settings
-                </button>
+                <div className="admin-profile-details">
+                  <strong>{profileName}</strong>
+                  <span>{workspaceRole === "STAFF" ? "Staff account" : "Administrator account"}</span>
+                  {profileEmail && <small>{profileEmail}</small>}
+                </div>
+                {workspaceRole === "ADMIN" && (
+                  <>
+                    <button
+                      onClick={() => {
+                        navigateAdmin("Settings")
+                        setProfileMenuOpen(false)
+                      }}
+                    >
+                      Profile
+                    </button>
+                    <button
+                      onClick={() => {
+                        navigateAdmin("Settings")
+                        setProfileMenuOpen(false)
+                      }}
+                    >
+                      Settings
+                    </button>
+                  </>
+                )}
                 <button onClick={onLogout}>Logout</button>
               </div>
             )}
