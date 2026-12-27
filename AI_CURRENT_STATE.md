@@ -28,6 +28,8 @@ NEEDS VERIFICATION — repository documentation and baseline established; live b
 - COMPLETED: Product card titles wrap instead of truncating with ellipses.
 - COMPLETED: Staff logout waits for the audit request before ending the Supabase session.
 - COMPLETED: Staff audit entries display Active, Disabled, or Deleted target-account badges.
+- COMPLETED: Logout clears all Staff login-audit deduplication keys while preserving awaited audit/error handling.
+- COMPLETED: Staff Account audit filter includes `STAFF_PROFILE_UPDATED` in addition to `STAFF_ACCOUNT*` events.
 
 ## Currently Being Developed
 
@@ -86,6 +88,8 @@ The repository contains first-time KV setup, payment-proof bucket setup, relatio
 - Session 4 optimized product category filters to wrap responsively and show counts.
 - Session 5 changed product-card title styling to wrap long names.
 - Session 6 fixed sign-out audit ordering and added status badges for staff account audit entries.
+- Session 7 integrated the reported logout conflict and clears all matching login-audit session keys.
+- Session 8 integrated the Staff Account filter behavior to include profile-update audit records.
 
 ## Discrepancies Between Historical Audit and Verified Code
 

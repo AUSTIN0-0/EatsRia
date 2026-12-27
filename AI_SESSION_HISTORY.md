@@ -398,3 +398,62 @@ Fix missing Staff sign-out audit records and make staff account status visible i
 
 - Confirm a real Staff logout appears in the live audit trail after Edge Function deployment.
 - Verify status badges for disable and delete events with an approved test Staff account.
+
+## Session 7 — 2026-12-27
+
+### Main Development Objective
+
+Resolve the reported `logoutSession` merge conflict by combining the competing behavior safely.
+
+### Files Modified
+
+- `src/App.tsx`
+- `AI_CURRENT_STATE.md`
+- `AI_NEXT_SESSION.md`
+- `AI_SESSION_HISTORY.md`
+
+### Features Implemented
+
+- Kept logout audit submission awaited before Supabase sign-out.
+- Kept user-visible error reporting when audit or sign-out fails.
+- Changed login deduplication cleanup to remove every `eats-ria-audit-login:` session key, not only the current key.
+
+### Bugs Fixed
+
+- Prevents older or alternate Staff login deduplication keys from suppressing a later login audit after logout.
+
+### Build and Testing Results
+
+- Pending validation.
+
+### Unfinished Tasks
+
+- None beyond the existing live Staff logout verification recorded in Session 6.
+
+## Session 8 — 2026-12-27
+
+### Main Development Objective
+
+Resolve the Staff account audit filter conflict in `SettingsSection.tsx`.
+
+### Files Modified
+
+- `src/admin/sections/SettingsSection.tsx`
+- `AI_CURRENT_STATE.md`
+- `AI_SESSION_HISTORY.md`
+
+### Features Implemented
+
+- The Staff Account audit filter includes events with the `STAFF_ACCOUNT` prefix and the distinct `STAFF_PROFILE_UPDATED` event.
+
+### Bugs Fixed
+
+- Staff profile updates no longer disappear when the audit trail is filtered to Staff Account events.
+
+### Build and Testing Results
+
+- Pending validation.
+
+### Unfinished Tasks
+
+- None.
