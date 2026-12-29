@@ -57,17 +57,8 @@ export default function App() {
   const [buyNowItems, setBuyNowItems] = useState<CartItem[] | null>(null)
   const [catalog, setCatalog] = useState<Product[]>(() => {
     const saved = readStoredArray<Product>("eats-ria-products", [])
-    const merged = products.map(
-      (product) =>
-        saved.find((item) => item.name === product.name) || {
-          ...product,
-          available: true,
-        },
-    )
-    return [
-      ...merged,
-      ...saved.filter((item) => !merged.some((product) => product.name === item.name)),
-    ]
+    if (localStorage.getItem("eats-ria-products") !== null) return saved
+    return products.map((product) => ({ ...product, available: true }))
   })
   const [ingredientAvailability, setIngredientAvailability] = useState<IngredientAvailability>(
     defaultIngredientAvailability,
@@ -622,6 +613,7 @@ export default function App() {
   const pages = {
     home: (
       <Home
+        products={safeCatalog}
         setPage={setPage}
         viewProduct={(product) => {
           openProduct(product)
@@ -648,7 +640,15 @@ export default function App() {
         buyProduct={buyProductWithAccess}
       />
     ),
-    customize: <CustomizePage onAddCombo={() => add(products[0])} />,
+    customize: (
+      <CustomizePage
+        onAddCombo={() => {
+          const product = safeCatalog.find((item) => item.available !== false)
+          if (product) add(product)
+          else setNotice("No available products can be added right now.")
+        }}
+      />
+    ),
     product: selected ? (
       <ProductPage
         product={selected}
@@ -1031,7 +1031,7 @@ export default function App() {
           }}
         />
       )}
-      <Chatbot products={safeCatalog} />
+      {authReady && customerAuthenticated && <Chatbot products={safeCatalog} />}
       {receiptOrder && (
         <ReceiptModal
           order={safeOrders.find((order) => order.id === receiptOrder.id) || receiptOrder}

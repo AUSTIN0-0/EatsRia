@@ -252,7 +252,7 @@ export function DashboardSection({ d }: { d: AdminCtx }) {
             <div className="chat-messages">
               {chatMessages.length === 0 && (
                 <p className="bot">
-                  Hi! Ask me about sales trends, best-selling products, categories, customers, or payment patterns.
+                  Hi! Ask about aggregate sales, product, category, or payment trends. This uses Gemini Free; don't include customer names, contact details, or order IDs.
                 </p>
               )}
               {chatMessages.map((message, index) => (

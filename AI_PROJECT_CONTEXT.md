@@ -12,7 +12,7 @@ EATS Ria is a web-based cake ordering and management system for customers, staff
 - Primary deployed storage: Supabase KV table `kv_store_ace761ff` for profiles, addresses, carts, catalog, orders, reviews, staff accounts, and audit records.
 - Optional relational backend: PostgreSQL relational routes behind `EATS_RIA_DATA_BACKEND=relational` in an explicitly matched non-production project. The schema, migrations, and test scripts are present.
 - Database: Supabase/PostgreSQL migrations and first-time setup SQL.
-- AI: the staff/admin analytics screen can call an Ollama-compatible `/api/generate` endpoint through the Edge Function. The public floating shopping assistant is a local, rule-based React chatbot, not the Ollama integration.
+- AI: Admin analytics and the authenticated-customer shopping assistant call Google's Gemini `generateContent` API through the shared Edge Function in KV and relational modes. `gemini_client.ts` owns the shared API request and response parsing; Admin analytics allowlists aggregate metrics. The customer assistant is rendered only for signed-in CUSTOMER accounts and independently enforces that role on the server. It answers known FAQs locally; other public menu/FAQ questions are sent only after the customer enables Gemini replies using the AI toggle beside the message box. A question-mark control beside the toggle opens the Gemini Free data-use disclosure, which also opens automatically when Gemini is enabled. The request contains only that question and allowlisted public product name/category/price/availability fields; no account, order, payment, or profile data or chat history is sent. The server rejects recognizable direct identifiers and private order/account intent before calling Google. Gemini replies are instructed to be concise and answer the specific question without restating it. Configure `GEMINI_API_KEY` and optional `GEMINI_MODEL` as Edge Function secrets; the default model is `gemini-3.1-flash-lite`. Gemini Free may use prompts and responses to improve products and may involve human review. The project owner confirmed Gemini API use was checked and permitted for this app; this confirmation has not been independently verified.
 - Deployment target: Vite static frontend plus Supabase Edge Functions.
 
 The configured public project reference is `pvdkydzahahzqtdlpvoc`. Only the public anon key belongs in frontend source. Service-role keys and other secrets must remain in the Supabase function runtime.
@@ -91,11 +91,11 @@ The frontend is a custom EATS Ria branded storefront and dashboard rather than a
 ## Known Limitations and Development Status
 
 - Optional relational mode is implemented and has isolated testing tools, but it must not be enabled against the known production project.
-- Ollama availability is not checked at a single health endpoint; it is checked when the analytics assistant sends an insight request.
-- The public chatbot is rule-based and catalog-aware; it does not send user chat to Ollama or private order data.
+- Gemini availability and quota are checked when the Admin analytics assistant sends an insight request; Settings does not imply the external service is currently reachable.
+- Customer chatbot Gemini use is opt-in per mounted session, limited to public menu/FAQ questions, and protected by a per-account in-memory rate limit (best effort per Edge Function instance, not a durable distributed quota).
 - The repository contains no automated Vitest/Jest test suite; available validation is typechecking, Vite build, Deno scripts, and manual/browser checks.
 - Guest checkout behavior must be verified against the active backend mode.
-- Deployment status and live Edge Function/Ollama health are not proven by repository files and require separate live verification.
+- Deployment status and live Edge Function/Gemini health are not proven by repository files and require separate live verification.
 
 ## Verified Features
 
@@ -107,8 +107,10 @@ The following have direct implementation evidence:
 - KV-backed order, review, customer, staff, settings, and audit operations.
 - Admin customer and staff management.
 - Staff status/profile/deletion operations and login/audit event routes.
+- Admin Staff enable/disable waits for Supabase Auth to apply/revoke the ban and surfaces Auth errors before updating the profile status.
 - Staff operational navigation for products, categories, orders, and payments.
 - Staff/Admin catalog and category availability save workflows.
+- The customer home hero, featured product cards, and product gallery use the shared store catalog so removed products are not reintroduced from the static starter catalog.
 - Product management uses category filters, image/title cards, and a product edit dialog.
 - Staff/Admin payment-confirmation support in the KV backend.
 - Staff sign-in and sign-out audit records, plus staff-account status snapshots for enabled, disabled, and deleted states.
@@ -118,3 +120,5 @@ The following have direct implementation evidence:
 - Relational PostgreSQL schema and guarded relational routes.
 - Private payment-proofs storage and signed proof retrieval.
 - Responsive store and admin sections, subject to browser verification.
+- Customer chatbot visibility is restricted to authenticated CUSTOMER accounts; server endpoints verify the role in both KV and relational modes.
+- Customer Gemini calls are opt-in, bounded, and limited to public customer text and catalog fields; no private account/order APIs are queried by the AI route.

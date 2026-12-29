@@ -38,6 +38,20 @@ EATS_RIA_RELATIONAL_PROJECT_REF=<EATS-Ria-Testing project ref>
 Configure it only on `EATS-Ria-Testing`. Supabase automatically supplies that
 project's `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to its own function.
 
+For Admin Business AI testing with Google Gemini, set these Edge Function
+secrets on the isolated project:
+
+```text
+GEMINI_API_KEY=<Google AI Studio API key>
+GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
+The key is sent only from the Edge Function using Google's `x-goog-api-key`
+header. The Gemini Free tier may use prompts and responses to improve Google
+products and may involve human review. The Admin AI sends allowlisted aggregate
+business metrics, not customer-level order records; do not enter customer names,
+contact details, or order IDs in the prompt.
+
 Anonymous review testing also requires applying the additive
 `20261017000000_add_anonymous_reviews.sql` migration in the isolated project
 and setting this public frontend build flag only in the isolated workspace:

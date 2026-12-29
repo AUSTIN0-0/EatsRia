@@ -1,12 +1,19 @@
 import { Hono } from "npm:hono";
+import { bodyLimit } from "npm:hono/body-limit";
 import { cors } from "npm:hono/cors";
 import { logger } from "npm:hono/logger";
 import { createClient } from "jsr:@supabase/supabase-js@2.49.8";
 import * as kv from "./kv_store.tsx";
+import {
+  consumeCustomerChatRequest,
+  generateCustomerChatReply,
+} from "./ai_customer_chat.ts";
+import { generateAnalyticsInsight } from "./ai_analytics.ts";
 import { registerRelationalRoutes } from "./relational_routes.tsx";
 
 const PREFIX = "/make-server-ace761ff";
 const app = new Hono();
+const relationalBackendEnabled = Deno.env.get("EATS_RIA_DATA_BACKEND") === "relational";
 const adminClient = () => createClient(
   Deno.env.get("SUPABASE_URL")!,
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -41,6 +48,10 @@ app.use("/*", cors({
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   exposeHeaders: ["Content-Length"],
   maxAge: 600,
+}));
+app.use(`${PREFIX}/ai/customer-chat`, bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.json({ error: "Chat request is too large." }, 413),
 }));
 
 const body = async (c: any) => {
@@ -216,7 +227,7 @@ const publicReview = (review: any) => ({
 
 // Production remains on KV unless this variable is explicitly set on a
 // separately deployed testing function/project.
-if (Deno.env.get("EATS_RIA_DATA_BACKEND") === "relational") {
+if (relationalBackendEnabled) {
   const runtimeRef = new URL(Deno.env.get("SUPABASE_URL")!).hostname.split(".")[0];
   const expectedRef = Deno.env.get("EATS_RIA_RELATIONAL_PROJECT_REF");
   if (
@@ -232,6 +243,41 @@ if (Deno.env.get("EATS_RIA_DATA_BACKEND") === "relational") {
 }
 
 app.get(`${PREFIX}/health`, (c) => c.json({ status: "ok" }));
+
+if (!relationalBackendEnabled) {
+  app.post(`${PREFIX}/ai/customer-chat`, async (c) => {
+    const auth = await requireUser(c);
+    if ("response" in auth) return auth.response;
+    if (auth.profile.role !== "CUSTOMER") {
+      return c.json({ error: "Customer account access is required." }, 403);
+    }
+    if (!consumeCustomerChatRequest(auth.user.id)) {
+      return c.json(
+        { error: "Please wait a moment before asking another AI question." },
+        429,
+        { "Retry-After": "60" },
+      );
+    }
+    const data = await body(c);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return c.json({ error: "A valid chat request is required." }, 400);
+    }
+    const result = await generateCustomerChatReply(data.message, data.products);
+    return c.json(result.payload, result.status);
+  });
+
+  app.post(`${PREFIX}/admin/ai/analytics`, async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) return auth.response;
+
+    const data = await body(c);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return c.json({ error: "A valid analytics request is required." }, 400);
+    }
+    const result = await generateAnalyticsInsight(data.question, data.data);
+    return c.json(result.payload, result.status);
+  });
+}
 
 app.post(`${PREFIX}/auth/signup`, async (c) => {
   const data = await body(c);
@@ -1156,13 +1202,21 @@ app.patch(`${PREFIX}/admin/staff/:userId/status`, async (c) => {
     return c.json({ error: "Staff account not found." }, 404);
   }
   const data = await body(c);
-  const active = data.active === true;
+  if (typeof data.active !== "boolean") {
+    return c.json({ error: "A valid staff account status is required." }, 400);
+  }
+  const active = data.active;
+  const authUpdate = await adminClient().auth.admin.updateUserById(profile.userId, {
+    ban_duration: active ? "none" : "876000h",
+  });
+  if (authUpdate.error) {
+    return c.json({
+      error: "Supabase Auth could not update the staff sign-in status.",
+    }, 503);
+  }
   const now = new Date().toISOString();
   const updated = { ...profile, active, updatedAt: now };
   await kv.set(`profile:${profile.userId}`, updated);
-  await adminClient().auth.admin.updateUserById(profile.userId, {
-    ban_duration: active ? "none" : "876000h",
-  });
   await kv.set(`audit:${now}:${auth.profile.userId}:${crypto.randomUUID()}`, {
     event: active ? "STAFF_ACCOUNT_ENABLED" : "STAFF_ACCOUNT_DISABLED",
     userId: auth.profile.userId,

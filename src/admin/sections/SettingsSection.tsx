@@ -32,6 +32,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     contact: "",
     password: "",
   })
+  const [statusUpdatingUserId, setStatusUpdatingUserId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<(typeof staffAccounts)[number] | null>(null)
   const [adminPassword, setAdminPassword] = useState("")
   const [deleteError, setDeleteError] = useState("")
@@ -40,7 +41,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
   const [editError, setEditError] = useState("")
   const [systemStatus, setSystemStatus] = useState({
     backend: "Checking",
-    ollama: "Not configured",
+    ollama: "Checked on request",
   })
   useEffect(() => {
     void apiRequest<{ status: string }>("/health")
@@ -161,9 +162,22 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
                 <div className="staff-card-actions">
                   <button
                     type="button"
-                    onClick={() => void setStaffStatus(staff.userId, !staff.active)}
+                    disabled={statusUpdatingUserId !== null}
+                    aria-busy={statusUpdatingUserId === staff.userId}
+                    onClick={async () => {
+                      setStatusUpdatingUserId(staff.userId)
+                      try {
+                        await setStaffStatus(staff.userId, !staff.active)
+                      } finally {
+                        setStatusUpdatingUserId(null)
+                      }
+                    }}
                   >
-                    {staff.active ? "Disable" : "Enable"}
+                    {statusUpdatingUserId === staff.userId
+                      ? "Updating..."
+                      : staff.active
+                        ? "Disable"
+                        : "Enable"}
                   </button>
                   <button
                     type="button"
@@ -182,14 +196,6 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
                   <button
                     className="staff-delete-button"
                     type="button"
-                    style={{
-                      width: "48px",
-                      minWidth: "48px",
-                      height: "28px",
-                      padding: "0",
-                      fontSize: "8px",
-                      lineHeight: "28px",
-                    }}
                     onClick={() => {
                       setDeleteTarget(staff)
                       setAdminPassword("")

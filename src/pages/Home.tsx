@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { IconName, Page, Product } from "../types"
-import { products } from "../data/catalog"
 import { Button, Icon, SectionTitle } from "../components/ui"
 import { safeProductImage } from "../utils/helpers"
 import { ProductCard } from "../components/ProductCard"
 
 export function Home({
+  products,
   setPage,
   viewProduct,
   addToCart,
@@ -13,6 +13,7 @@ export function Home({
   customerAuthenticated,
   requireLogin,
 }: {
+  products: Product[]
   setPage: (p: Page) => void
   viewProduct: (p: Product) => void
   addToCart: (p: Product) => void
@@ -22,6 +23,7 @@ export function Home({
 }) {
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [galleryProduct, setGalleryProduct] = useState<Product | null>(null)
+  const heroProduct = products[0]
   const existingKitchenGallery = [
     "White Floral Wedding Cake",
     "Minimalist Wedding Cake",
@@ -98,10 +100,13 @@ export function Home({
         </div>
         <div className="hero-visual">
           <div className="hero-image-wrap">
-            <img src={safeProductImage(products[0].image)} alt="Pink floral celebration cake" />
+            <img
+              src={safeProductImage(heroProduct?.image || "/assets/35564.png")}
+              alt={heroProduct ? `${heroProduct.name} from EATS Ria` : "Custom cakes by EATS Ria"}
+            />
             <div className="floating-note">
-              <span>Customer favorite</span>
-              <strong>Blushing Garden Cake</strong>
+              <span>{heroProduct ? "Featured from the menu" : "Made to order"}</span>
+              <strong>{heroProduct?.name || "Sweet celebrations"}</strong>
             </div>
           </div>
           <div className="stamp">

@@ -1,6 +1,16 @@
 import { useState } from "react"
+import { apiRequest } from "../lib/backend"
 import { Product } from "../types"
 import { Icon } from "./ui"
+
+type ChatMessage = { question: string; answer: string }
+
+const privateDetailsPattern =
+  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|(?:\+?63|0)9(?:[\s().-]*\d){9}\b|\b\d{10,13}\b|\b(?:EATS|ORD|ORDER|TXN|RCPT)[-_#]?\s*[A-Z0-9-]{3,}\b/i
+const privateRequestPattern =
+  /\b(?:my|our|this|that)\s+(?:order|account|payment|address|profile)\b|\b(?:track|tracking|cancel|refund|order status|payment status|delivery status)\b/i
+const privateDataReply =
+  "I can’t look up or change private orders, accounts, or payments in chat. Please use Order Tracking or your Account page, or contact EATS Ria directly. Don’t share personal or payment details here."
 
 export function Chatbot({
   embedded = false,
@@ -10,9 +20,12 @@ export function Chatbot({
   products?: Product[]
 }) {
   const [open, setOpen] = useState(false)
-  const [messages, setMessages] = useState<string[]>([])
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState("")
   const [suggestionsOpen, setSuggestionsOpen] = useState(true)
+  const [geminiEnabled, setGeminiEnabled] = useState(false)
+  const [showGeminiInfo, setShowGeminiInfo] = useState(false)
+  const [sending, setSending] = useState(false)
   const replies: Record<string, string> = {
     "What cake is best for a birthday?":
       "Our Menu has birthday, minimalist, character, number, and other celebration cakes. Tell me the style or flavor you like and I can point you to the closest category.",
@@ -45,7 +58,7 @@ export function Chatbot({
       "For gender reveal or baby shower cakes, share a design reference, size and event date. Confirm any special internal color or filling request directly with EATS Ria before paying.",
   }
   const includesAny = (text: string, terms: string[]) => terms.some((term) => text.includes(term))
-  const responseFor = (message: string) => {
+  const responseFor = (message: string): string | null => {
     const text = message.toLocaleLowerCase()
     const budgetMatch = text.match(/(?:₱|php\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k)?/i)
     const budgetMention =
@@ -185,15 +198,65 @@ export function Chatbot({
       return "You can reach EATS Ria through the official Facebook and Instagram links in the footer, or call 09177135623."
     if (includesAny(text, ["contact", "phone", "number", "owner", "human", "tao", "kausap"]))
       return "For a question that needs the business owner, call 09177135623 or use the official Facebook and Instagram links in the footer."
-    if (includesAny(text, ["cake", "pastry", "menu", "available", "birthday"]))
-      return replies["What cake is best for a birthday?"]
-    return "I’m not certain about that yet. I can help with the Menu, customization, prices shown on the site, ordering, payment, pickup, delivery, and tracking guidance. For anything else, call 09177135623."
+    return null
   }
-  const sendMessage = (message: string) => {
-    if (!message.trim()) return
-    setMessages((current) => [...current, message.trim()])
+  const sendMessage = async (message: string) => {
+    const question = message.trim()
+    if (!question || sending) return
     setDraft("")
     setSuggestionsOpen(false)
+    const localAnswer = responseFor(question)
+    if (localAnswer) {
+      setMessages((current) => [...current, { question, answer: localAnswer }])
+      return
+    }
+    if (privateDetailsPattern.test(question) || privateRequestPattern.test(question)) {
+      setMessages((current) => [...current, { question, answer: privateDataReply }])
+      return
+    }
+    if (!geminiEnabled) {
+      setMessages((current) => [
+        ...current,
+        {
+          question,
+          answer: "Enable Gemini replies below if you want an AI answer to this public menu or FAQ question.",
+        },
+      ])
+      return
+    }
+
+    setSending(true)
+    setMessages((current) => [...current, { question, answer: "Thinking..." }])
+    try {
+      const result = await apiRequest<{ answer: string }>("/ai/customer-chat", {
+        method: "POST",
+        body: JSON.stringify({
+          message: question,
+          products: products.slice(0, 20).map((product) => ({
+            name: product.name,
+            category: product.category,
+            price: product.price,
+            available: product.available !== false,
+          })),
+        }),
+      })
+      setMessages((current) =>
+        current.map((item, index) =>
+          index === current.length - 1 ? { ...item, answer: result.answer } : item,
+        ),
+      )
+    } catch (error) {
+      const answer = error instanceof Error
+        ? error.message
+        : "AI replies are temporarily unavailable. Please try again later."
+      setMessages((current) =>
+        current.map((item, index) =>
+          index === current.length - 1 ? { ...item, answer } : item,
+        ),
+      )
+    } finally {
+      setSending(false)
+    }
   }
   return (
     <div className={`chat-wrap ${embedded ? "chat-embedded" : ""}`}>
@@ -205,27 +268,27 @@ export function Chatbot({
             </span>
             <div>
               <strong>EATS Ria</strong>
-              <small>Usually replies instantly</small>
+              <small>Menu help with optional Gemini answers</small>
             </div>
             <button onClick={() => setOpen(false)} aria-label="Close EATS Ria">
               <Icon name="close" />
             </button>
           </div>
-          <div className="chat-messages">
+          <div className="chat-messages" aria-live="polite">
             <p className="bot">
               Hi! I’m EATS Ria. Need help choosing a cake or placing your order?
             </p>
-            {messages.map((m, i) => (
+            {messages.map(({ question, answer }, i) => (
               <div key={i}>
-                <p className="user">{m}</p>
-                <p className="bot">{responseFor(m)}</p>
+                <p className="user">{question}</p>
+                <p className="bot">{answer}</p>
               </div>
             ))}
           </div>
           {suggestionsOpen && (
             <div className="chat-options">
               {Object.keys(replies).map((x) => (
-                <button key={x} onClick={() => sendMessage(x)}>
+                <button key={x} onClick={() => void sendMessage(x)} disabled={sending}>
                   {x}
                 </button>
               ))}
@@ -235,7 +298,7 @@ export function Chatbot({
             className="chat-input"
             onSubmit={(event) => {
               event.preventDefault()
-              sendMessage(draft)
+              void sendMessage(draft)
             }}
           >
             <button
@@ -251,9 +314,55 @@ export function Chatbot({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Ask EATS Ria a question..."
+              maxLength={500}
+              disabled={sending}
             />
-            <button type="submit">Send</button>
+            <button
+              className="chat-ai-toggle"
+              type="button"
+              onClick={() => {
+                const nextEnabled = !geminiEnabled
+                setGeminiEnabled(nextEnabled)
+                setShowGeminiInfo(nextEnabled)
+              }}
+              aria-label={geminiEnabled ? "Disable Gemini replies" : "Enable Gemini replies"}
+              aria-pressed={geminiEnabled}
+              title={geminiEnabled ? "Turn Gemini replies off" : "Enable optional Gemini replies"}
+              disabled={sending}
+            >
+              <Icon name="sparkle" />
+              <span>{geminiEnabled ? "AI on" : "AI off"}</span>
+            </button>
+            <button
+              className="chat-ai-info"
+              type="button"
+              onClick={() => setShowGeminiInfo((current) => !current)}
+              aria-label="About Gemini Free data use"
+              aria-expanded={showGeminiInfo}
+              aria-controls="chat-ai-info-popup"
+              title="About Gemini Free data use"
+            >
+              ?
+            </button>
+            <button type="submit" disabled={sending}>Send</button>
           </form>
+          {showGeminiInfo && (
+            <div className="chat-ai-disclosure" id="chat-ai-info-popup" role="note">
+              <p>
+                Gemini Free sends your question and limited public menu details to Google. Google
+                may use free-tier content to improve services and may involve human review. Don’t
+                share personal, payment, or order details; this bot can’t access private account
+                or order information.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowGeminiInfo(false)}
+                aria-label="Close Gemini data-use information"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
         </div>
       )}
       <button

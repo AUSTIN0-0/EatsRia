@@ -1,4 +1,9 @@
 import type { Hono } from "npm:hono";
+import {
+  consumeCustomerChatRequest,
+  generateCustomerChatReply,
+} from "./ai_customer_chat.ts";
+import { generateAnalyticsInsight } from "./ai_analytics.ts";
 
 const PREFIX = "/make-server-ace761ff";
 const PROOF_BUCKET = "payment-proofs";
@@ -579,45 +584,32 @@ export function registerRelationalRoutes(
     const auth = await requireAdmin(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
-    const ollamaUrl = String(Deno.env.get("OLLAMA_URL") || "").replace(/\/$/, "");
-    const ollamaModel = String(Deno.env.get("OLLAMA_MODEL") || "llama3.2");
-    if (!ollamaUrl) {
-      return c.json({ error: "Ollama is not configured. Charts and database analytics remain available." }, 503);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return c.json({ error: "A valid analytics request is required." }, 400);
     }
-    const question = String(data.question || "").slice(0, 500);
-    const analytics = data.data && typeof data.data === "object" ? data.data : {};
-    const prompt =
-      "You are a business analytics assistant for EATS Ria. " +
-      "Use only the database-derived JSON below. Do not invent figures, customers, products, or trends. " +
-      "Explain the selected period, identify meaningful increases or decreases, best and slow products, " +
-      "busiest periods, payment/status patterns, and practical data-supported improvements. " +
-      "Keep the answer concise and actionable.\n\n" +
-      `Question: ${question || "Summarize the dashboard."}\n\n` +
-      `Analytics JSON: ${JSON.stringify(analytics).slice(0, 12000)}`;
-    try {
-      const response = await fetch(`${ollamaUrl}/api/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: ollamaModel,
-          prompt,
-          stream: false,
-          options: { temperature: 0.2 },
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!response.ok) {
-        return c.json({ error: "Ollama could not generate insights. Verify that the AI service is running." }, 503);
-      }
-      const result = await response.json();
-      const answer = String(result.response || "").trim();
-      if (!answer) {
-        return c.json({ error: "Ollama returned no insight. Please try again." }, 503);
-      }
-      return c.json({ answer });
-    } catch {
-      return c.json({ error: "Ollama is unavailable. Charts and database analytics remain available." }, 503);
+    const result = await generateAnalyticsInsight(data.question, data.data);
+    return c.json(result.payload, result.status);
+  });
+
+  app.post(`${PREFIX}/ai/customer-chat`, async (c) => {
+    const auth = await requireUser(c);
+    if ("response" in auth) return auth.response;
+    if (auth.profile.role !== "CUSTOMER") {
+      return c.json({ error: "Customer account access is required." }, 403);
     }
+    if (!consumeCustomerChatRequest(auth.user.id)) {
+      return c.json(
+        { error: "Please wait a moment before asking another AI question." },
+        429,
+        { "Retry-After": "60" },
+      );
+    }
+    const data = await jsonBody(c);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return c.json({ error: "A valid chat request is required." }, 400);
+    }
+    const result = await generateCustomerChatReply(data.message, data.products);
+    return c.json(result.payload, result.status);
   });
 
   app.get(`${PREFIX}/auth/me`, async (c) => {
