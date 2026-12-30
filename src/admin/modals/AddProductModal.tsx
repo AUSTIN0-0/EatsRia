@@ -144,6 +144,7 @@ export function AddProductModal({ d }: { d: AdminCtx }) {
                     }}
                   />
                   <small>JPG, PNG, or WebP · up to 2 MB</small>
+                  <small>After saving, edit the product to add its four customer gallery images or videos.</small>
                 </label>
               </div>
               <label className="product-availability full">

@@ -17,10 +17,17 @@ export type Product = {
   description: string
   price: number
   image: string
+  media?: (ProductMedia | null)[]
   tag?: string
   available?: boolean
   flavors?: string[]
   stock?: number
+}
+
+export type ProductMedia = {
+  url: string
+  path: string
+  kind: "image" | "video"
 }
 
 // STEP25: one public product-choice image per flavor, shared across all cakes.
@@ -44,6 +51,7 @@ export type CartItem = Product & {
   personalizedFor?: string
   cupcakeDesign?: string
   referenceName?: string
+  referenceImagePath?: string
   customizationFee?: number
 }
 
@@ -166,7 +174,6 @@ export type Review = {
   customerEmail?: string
   productName?: string
   productImage?: string
-  isDemo?: boolean
 }
 
 export type IconName =

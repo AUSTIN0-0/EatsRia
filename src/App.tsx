@@ -74,6 +74,10 @@ export default function App() {
   const [pendingDestination, setPendingDestination] = useState<Page | null>(null)
   const [pendingCheckout, setPendingCheckout] = useState(false)
   const [checkout, setCheckout] = useState(false)
+  const [returnToCheckoutAfterAddressEdit, setReturnToCheckoutAfterAddressEdit] = useState(false)
+  const [referenceUploadToken, setReferenceUploadToken] = useState(
+    () => `${crypto.randomUUID()}${crypto.randomUUID()}`,
+  )
   // Guest mode requires explicit opt-in after every page load.
   const [guestShopping, setGuestShopping] = useState(false)
   const [authMode, setAuthMode] = useState<"login" | "signup" | null>(() =>
@@ -441,6 +445,18 @@ export default function App() {
     setPageState(p)
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
+  const openCheckoutAddressSettings = () => {
+    setProfileSection("addresses")
+    setReturnToCheckoutAfterAddressEdit(true)
+    if (customerAuthenticated) {
+      setCheckout(false)
+      setPage("account")
+      return
+    }
+    setPendingDestination("account")
+    setPendingCheckout(false)
+    setAuthMode("login")
+  }
   const openProduct = (product: Product, cartItem?: CartItem) => {
     setSelected(product)
     setEditingCartItem(cartItem || null)
@@ -654,6 +670,7 @@ export default function App() {
         product={selected}
         ingredientAvailability={ingredientAvailability}
         flavorImages={flavorImages}
+        referenceUploadToken={referenceUploadToken}
         cartItem={editingCartItem || undefined}
         viewAllReviews={() => setPage("reviews")}
         relatedProducts={safeCatalog
@@ -743,6 +760,14 @@ export default function App() {
         requestCancel={setCancelTarget}
         section={profileSection}
         setSection={setProfileSection}
+        onReturnToCheckout={
+          returnToCheckoutAfterAddressEdit
+            ? () => {
+                setCheckout(true)
+                setReturnToCheckoutAfterAddressEdit(false)
+              }
+            : undefined
+        }
         profile={profile}
         setProfile={setProfile}
         addresses={addresses}
@@ -877,6 +902,13 @@ export default function App() {
             window.history.replaceState(null, "", window.location.pathname)
           }}
           continueAsGuest={() => {
+            if (returnToCheckoutAfterAddressEdit) {
+              setAuthMode(null)
+              setPendingDestination(null)
+              setReturnToCheckoutAfterAddressEdit(false)
+              setNotice("Sign in to save or edit an address in your account.")
+              return
+            }
             const resumeCheckout = pendingCheckout
             setGuestShopping(true)
             setCart([])
@@ -901,6 +933,10 @@ export default function App() {
           close={() => {
             setAuthMode(null)
             setPasswordRecovery(false)
+            if (returnToCheckoutAfterAddressEdit && !customerAuthenticated) {
+              setPendingDestination(null)
+              setReturnToCheckoutAfterAddressEdit(false)
+            }
           }}
           switchMode={setAuthMode}
           onSignup={async (payload) => {
@@ -908,9 +944,16 @@ export default function App() {
           }}
           onLogin={async (email, password, remember, loginRole) => {
             const result = await signIn(email, password, loginRole)
+            const clearAddressCheckoutReturn = () => {
+              if (!returnToCheckoutAfterAddressEdit) return
+              setCheckout(false)
+              setReturnToCheckoutAfterAddressEdit(false)
+              setPendingDestination(null)
+            }
             if (remember) localStorage.setItem("eats-ria-remember", "true")
             else localStorage.removeItem("eats-ria-remember")
             if ("localPreview" in result && result.localPreview) {
+              clearAddressCheckoutReturn()
               applyAuthenticatedProfile(result.profile)
               setAuthMode(null)
               window.location.hash = "/admin"
@@ -930,6 +973,7 @@ export default function App() {
             }
             setAuthMode(null)
             if (result.profile.role === "ADMIN") {
+              clearAddressCheckoutReturn()
               window.location.hash = "/admin"
               setNotice(
                 backendWarning
@@ -939,6 +983,7 @@ export default function App() {
               return
             }
             if (result.profile.role === "STAFF") {
+              clearAddressCheckoutReturn()
               window.location.hash = "/staff"
               setNotice(
                 backendWarning
@@ -948,8 +993,10 @@ export default function App() {
               return
             }
             window.history.replaceState(null, "", window.location.pathname + window.location.search)
+            const openingAddressSettings = returnToCheckoutAfterAddressEdit && pendingDestination === "account"
             setPage(pendingDestination || "home")
             setPendingDestination(null)
+            if (openingAddressSettings) setCheckout(false)
             if (pendingCheckout) {
               if (!buyNowItems) setPage("cart")
               setCheckout(true)
@@ -963,12 +1010,14 @@ export default function App() {
         <Checkout
           items={checkoutItems}
           profile={profile}
-          defaultAddress={addresses.find((address) => address.isDefault)}
+          openAddressSettings={openCheckoutAddressSettings}
+          defaultAddress={addresses.find((address) => address.isDefault) ?? addresses[0]}
           preferredPayment={paymentPreference}
           guest={!customerAuthenticated}
           guestSubmissionEnabled={
             customerAuthenticated || import.meta.env.VITE_EATS_RIA_GUEST_CHECKOUT_TESTING === "true"
           }
+          guestAccessToken={referenceUploadToken}
           close={() => {
             setCheckout(false)
             setBuyNowItems(null)
@@ -1009,6 +1058,7 @@ export default function App() {
               body: JSON.stringify(orderDraft),
             })
             const newOrder = result.order
+            setReferenceUploadToken(`${crypto.randomUUID()}${crypto.randomUUID()}`)
             if (!customerAuthenticated && result.guestAccessToken) {
               sessionStorage.setItem(`eats-ria-guest-order:${newOrder.id}`, result.guestAccessToken)
             }

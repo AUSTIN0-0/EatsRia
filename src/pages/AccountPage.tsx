@@ -27,6 +27,7 @@ export function AccountPage({
   requestCancel,
   section,
   setSection,
+  onReturnToCheckout,
   profile,
   setProfile,
   addresses,
@@ -44,6 +45,7 @@ export function AccountPage({
   requestCancel: (id: string) => void
   section: ProfileSection
   setSection: (section: ProfileSection) => void
+  onReturnToCheckout?: () => void
   profile: CustomerProfile
   setProfile: (profile: CustomerProfile) => void
   addresses: SavedAddress[]
@@ -631,7 +633,14 @@ export function AccountPage({
               <span className="eyebrow">Delivery details</span>
               <h1>Saved Addresses</h1>
             </div>
-            <Button onClick={() => setShowAddressForm(true)}>Add address</Button>
+            <div className="profile-section-heading-actions">
+              {onReturnToCheckout && (
+                <Button variant="ghost" onClick={onReturnToCheckout}>
+                  Continue checkout
+                </Button>
+              )}
+              <Button onClick={() => setShowAddressForm(true)}>Add address</Button>
+            </div>
           </div>
           {showAddressForm && (
             <div className="address-form">
