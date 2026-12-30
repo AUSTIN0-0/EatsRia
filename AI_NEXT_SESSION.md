@@ -1,5 +1,140 @@
 # EATS Ria Next-Session Handoff
 
+## Latest Session — 2026-12-31 (Session 41)
+
+- Optimized the Delivery address actions: use the saved address, edit it, or add one when absent.
+- Add/Edit opens Account > Saved Addresses and offers “Continue checkout” afterward. Guests are asked to sign in; cancelling leaves checkout open.
+- Typecheck, build, and diff checks passed; the existing Vite chunk-size warning remains. Verify customer navigation, saved-address restoration, and the guest sign-in/cancel flow. No production frontend deployment was attempted.
+
+## Previous Session — 2026-12-31 (Session 40)
+
+- Made the saved-address action visible in the Delivery address section. It is enabled for the saved default address or first saved address, and otherwise explains that the customer must save an address in Account first.
+- The action remains in Delivery only; Personal Pickup does not need an address.
+- Typecheck, build, and diff checks passed. Browser confirmed the disabled/help state because this session has no saved address; test restoring a saved address with an approved customer account. No production frontend deployment was attempted.
+
+## Previous Session — 2026-12-31 (Session 39)
+
+- Added a “Use my current address” button when the customer has a saved default address. It restores the saved address fields and updates the address snapshot used by checkout.
+- The button does not request device location or use a geocoding service.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the build retains its existing chunk-size warning.
+- Browser verification of restoring a saved address remains to be done with a saved-address checkout session.
+- No production frontend deployment was attempted.
+
+## Previous Session — 2026-12-31 (Session 38)
+
+- Widened the checkout modal and ensured the delivery-address fieldset spans the full available width.
+- Added a white formatted-address preview box below the inputs. It updates live in the requested order: house number, building name, street, barangay, city; empty optional fields are omitted.
+- Browser screenshot confirmed the address form and preview use the wider layout. `npm run typecheck`, `npm run build`, and `git diff --check` passed; existing Vite chunk warning remains.
+- No production frontend deployment was attempted.
+
+## Previous Session — 2026-12-31 (Session 37)
+
+- Updated checkout Step 3 to match signup’s structured address fields: house number, optional building name/number, street, city dropdown, and barangay dropdown.
+- Extracted the existing Metro Manila city/barangay options into shared data used by both signup and checkout. Changing city clears barangay; delivery cannot continue until the house number, street, and valid city/barangay pair are selected.
+- Prefills the fields from a signed-in customer’s default saved address and preserves the composed address string consumed by existing order APIs, including saved province/postal details.
+- Removed the duplicate freeform address field from checkout’s customer-details step.
+- Browser check confirmed the barangay select is disabled until choosing a city, displays the matching options, and resets when the city changes. Typecheck, build, and diff checks passed; existing Vite chunk warning remains.
+- No production frontend deployment was attempted.
+
+## Previous Session — 2026-12-30 (Session 36)
+
+- Implemented customer reference-image uploads for JPG/PNG up to 10 MB using a private Storage bucket. Cart and order payloads retain the private path; ownership is checked for customer and guest uploads; Staff/Admin order details can request a five-minute signed URL.
+- Added relational cart/order path mappings and retry-safe post-checkout persistence, plus deletion protection for images already attached to an order. Made relational column additions conditional for KV-only production. Corrected the 404 fallback so it reports an unavailable endpoint rather than claiming the whole backend is undeployed.
+- Production schema checks found the KV store and payment-proofs bucket, but no relational tables. Applied and recorded only the product-media bucket migration and private reference-image bucket migration; left unrelated historical migrations and the relational `products.media` column migration unapplied.
+- Deployed `make-server-ace761ff` to production version 35. Verified the product-media bucket is public and the order-reference bucket is private. A no-session POST to the reference-image endpoint reached the route and returned 401 as expected.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk-size warning remains. Supabase CLI deployed the Edge Function; Deno CLI is unavailable locally.
+- Authenticated customer/guest upload, order persistence, and Staff/Admin image viewing remain untested. Static frontend hosting was not deployed.
+- Next: reload the local/hosted frontend and test with approved customer, guest, and Staff accounts. Do not push all pending migrations: remote history is blank for older migrations and production is KV-only.
+
+## Previous Session — 2026-12-30 (Session 35)
+
+- Product pages now render all published reviews rather than truncating to three. The list scrolls internally when it exceeds a responsive height cap, with keyboard focus support.
+- Typecheck, build, whitespace check, and browser overflow verification with a temporary eight-card fixture passed; the existing Vite chunk-size warning remains. No live product with many published reviews was available. No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 34)
+
+- Restored flavor images inside the flavor selection cards, preferring the staff-managed public flavor image and falling back to the local image for each flavor.
+- Kept flavor thumbnails independent of the product gallery. Browser checks confirmed four loaded fallback thumbnails, unchanged main gallery after selecting Chocolate, and no horizontal overflow at 390 px.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk-size warning remains. Custom uploaded-image flow remains unverified live; no production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 33)
+
+- Swapped the Customization and Quantity controls so Customization appears first.
+- Typecheck, production build, whitespace check, and browser DOM-order verification passed; the existing Vite chunk-size warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 32)
+
+- Adjusted the product “Set size and finish” layout so Size and Frosting use full-width selectors, and Quantity/Customization stack at widths below 1100 px.
+- Browser checks at 1440 px, 1024 px, and 390 px confirmed long selected values remain visible and no horizontal page overflow occurs. `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk-size warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 31)
+
+- Removed generated demo reviews from product summaries, review details, and the reviews directory. Real published backend data is now shown with loading, error, and empty states; review photos are rendered.
+- Review submission already exists in Account > Purchases and is server-limited to completed purchases; a live submit/display test still needs a signed-in completed-purchase account.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser verification confirmed the product summary and review directory show honest empty states with no demo cards. Existing Vite >500 kB chunk warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 30)
+
+- Stretched the customization panel to align its bottom edge with the Reviews card on desktop and anchored the purchase actions at the bottom of the panel.
+- Mobile remains content-sized and stacked. `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed matching bottom edges on desktop and no horizontal overflow on mobile. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 29)
+
+- Moved the Reviews card directly under “About this cake,” matching the gallery-column width. Related Cakes remains below the main product area.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed About and Reviews share the same width on desktop and mobile, Reviews is directly below About, and Related Cakes remains below the main product area. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 28)
+
+- Placed customer reviews above related cakes and stacked both sections vertically on desktop and mobile.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed Reviews appears above Related Cakes on desktop and at 390 px, with no horizontal overflow. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 27)
+
+- Implemented the balanced e-commerce layout: gallery and compact “About this cake” on the left; product title, price, customization, and purchase actions on the right.
+- At narrow widths, the gallery/about area stacks above the product details and customization.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed desktop columns, mobile stacking at 390 px, and no horizontal overflow. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 26)
+
+- Placed the “About this cake” panel beside the product gallery on wider screens. The panel stacks below the gallery on narrow screens; customization remains below the gallery section.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed the gallery and about panel share a row at desktop width, stack at 390 px, and keep customization below without horizontal overflow. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 25)
+
+- Clarified the desired sequence: show the product picture gallery first, then the customization selections. Kept the gallery and selections full-width and responsive.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed the gallery precedes customization in DOM and screen layout, the 1366 px viewport expands product content to 1280 px, and the 390 px layout has no horizontal overflow. Changing flavor leaves the image unchanged. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 24)
+
+- Reordered the customer product page so selection/customization controls appear before the full-width product gallery. Reduced horizontal page padding, made the desktop gallery wide, and used row-based flavor and size/finish controls where space permits.
+- Preserved the product-media gallery behavior and responsive narrow-screen layout.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed customization appears before the full-width gallery, the 1366 px viewport expands product content to 1280 px, and the 390 px layout has no horizontal overflow. Changing flavor leaves the image unchanged. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30 (Session 23)
+
+- Reworked the customer product page into a full-width e-commerce row: the product gallery and purchase/configuration controls sit side by side, while related products and reviews move below the purchase area.
+- Related content remains side by side on larger screens and stacks with the product area on narrow screens. Flavor/photo independence, product media playback, and purchase logic were preserved.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed desktop side-by-side layout, related content below, narrow-screen stacking at 390 px, and unchanged product image after selecting Chocolate. The existing Vite >500 kB bundle warning remains.
+- No production deployment or database migration was attempted.
+
+## Previous Session — 2026-12-30
+
+- Product customization now uses a guided three-step layout with elegant Georgia headings and simple Inter body text. Flavor selection is text-only and does not change the product gallery or the image added to cart.
+- The product detail gallery renders up to four public image/video assets. Staff/Admin product editing provides four slots for JPG, PNG, GIF, or MP4 files, max 10 MB each. Upload and cleanup routes are server-authorized; no browser service-role access was added.
+- Added SQL migrations for the public `product-media` bucket and relational `products.media` JSONB metadata. Neither migration nor the updated Edge Function has been deployed/applied to production.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. A browser check verified the main image remains unchanged after changing flavor. Existing Vite large-bundle warning remains. Deno CLI is unavailable, so Edge Function type-checking was not run.
+- Next: review the pending migration and backend routes; apply/deploy only after explicit target approval; then verify authenticated Staff uploads and customer media playback. Verify the four slots on mobile and desktop. No production DB migration or Edge Function deployment was attempted.
+
 ## Accomplished in the Previous Session
 
 - Implemented source changes for an authenticated-CUSTOMER-only shopping chatbot with optional Gemini Free replies. Local FAQ responses remain local; unknown public menu/FAQ questions are sent only after an explicit in-chat enable action.

@@ -843,3 +843,423 @@ Replace the always-visible Gemini privacy paragraph with a compact question-mark
 - `npm run build`: passed; existing large-chunk warning remains.
 - `git diff --check`: passed.
 - Production static frontend deployment remains outstanding.
+
+## Session 22 - 2026-12-30
+
+### Main Objective
+
+Make the customer cake customization flow clearer, keep flavor options separate from product photos, and provide Staff/Admin controls for a four-item product gallery.
+
+### Changes
+
+- Reorganized product configuration into three numbered steps: flavor, size/finish, and order details. Product titles use the existing elegant serif direction; body and control copy use the simple Inter sans-serif font. Added responsive gallery and form styling.
+- Replaced flavor-photo cards with text-only flavor choices. Changing flavor no longer changes the main gallery or overwrites the product image copied into a cart item.
+- Added four optional product gallery media slots. Customer pages show uploaded JPG, PNG, GIF, and MP4 assets; the existing product image remains the fallback when no gallery media is configured.
+- Added Staff/Admin product editor upload controls backed by authenticated Edge Function routes. The server validates media type and file signatures, enforces a 10 MB limit, and stores media in a public-read bucket using service-role operations. Unused product media can be cleaned up without deleting assets still referenced by the catalog.
+- Added migrations for the `product-media` Storage bucket and relational product `media` JSONB column. Updated isolated-testing instructions and project handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser check on the local Vite page confirmed selecting Chocolate did not alter the main product image. The configuration view was visually checked at the current narrow browser width.
+- Deno CLI is unavailable; Edge Function type-checking was not run. No Storage upload was live-tested.
+- No production Edge Function deployment or database migration was attempted. Production Storage bucket and relational metadata remain pending.
+
+## Session 23 - 2026-12-30
+
+### Main Objective
+
+Redesign the customer product detail page as a clearer e-commerce-style horizontal layout.
+
+### Changes
+
+- Expanded the product page to one full-width layout row with the gallery and purchase/configuration panel side by side.
+- Moved related products and customer reviews below the main purchase area and displayed them as two side-by-side panels on wider screens.
+- Kept narrow-screen stacking and preserved the existing gallery, flavor selection, configuration, and cart behavior.
+- Updated the project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification at desktop width confirmed the gallery and purchase controls are side by side and the related-products/reviews row is below. At 390 px, the gallery, purchase controls, and sidebar stack vertically.
+- Changing the flavor to Chocolate left the main product media URL unchanged.
+- No production deployment or database migration was attempted.
+
+## Session 26 - 2026-12-30
+
+### Main Objective
+
+Place the “About this cake” panel beside the product picture gallery.
+
+### Changes
+
+- Arranged the gallery and “About this cake” panel in two columns on wider screens.
+- Kept the gallery first and customization form below; the gallery/about pair stacks on narrow screens.
+- Updated the project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed the gallery and about panel share a row at desktop width; at 390 px they stack, and customization follows both without horizontal overflow.
+- No production deployment or database migration was attempted.
+
+## Session 25 - 2026-12-30
+
+### Main Objective
+
+Correct the customer product detail sequence to show the picture gallery before customization selections.
+
+### Changes
+
+- Moved the full-width product gallery ahead of the customization form in both document and screen order.
+- Preserved the expanded responsive widths, row-based options, and gallery behavior.
+- Updated the project context and handoff notes to reflect the corrected sequence.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed the gallery precedes the customization form in DOM and screen order. At a 1366 px viewport, the product content is 1280 px wide; at 390 px, there is no horizontal overflow.
+- Changing the flavor to Chocolate left the main product media URL unchanged.
+- No production deployment or database migration was attempted.
+
+## Session 24 - 2026-12-30
+
+### Main Objective
+
+Place the product gallery below the selection/customization controls and use more of the available page width.
+
+### Changes
+
+- Moved the customization form before the product gallery in both visual and document order.
+- Expanded the gallery and configuration to the full product content width and reduced page-side padding.
+- Arranged flavor choices and size/finish controls in responsive rows where space permits.
+- Updated the project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed the customization form precedes the gallery in DOM and screen layout. At a 1366 px viewport, the product content is 1280 px wide; at 390 px, there is no horizontal overflow.
+- Changing the flavor to Chocolate left the main product media URL unchanged.
+- No production deployment or database migration was attempted.
+
+## Session 27 - 2026-12-30
+
+### Main Objective
+
+Use the balanced e-commerce layout proposed for the product gallery, “About this cake,” and customization controls.
+
+### Changes
+
+- Grouped the gallery and compact about panel in the left column, with title, price, selections, and purchase actions in the right column.
+- Adjusted the main image aspect ratio to suit the portrait product photography and kept the about panel top-aligned below the gallery.
+- Stacked the columns on narrow screens and updated project context/handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed the gallery/about column and customization column align on desktop, with no horizontal overflow when stacked at 390 px.
+- No production deployment or database migration was attempted.
+
+## Session 28 - 2026-12-30
+
+### Main Objective
+
+Place customer reviews above related cakes on the product detail page.
+
+### Changes
+
+- Moved the Reviews section before Related Cakes in the page document order.
+- Changed the product-page sidebar to a single vertical column so Reviews visibly appears above Related Cakes on wider and narrow screens.
+- Updated the project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed Reviews appears before Related Cakes in DOM and screen order at desktop and 390 px widths, with no horizontal overflow.
+- No production deployment or database migration was attempted.
+
+## Session 29 - 2026-12-30
+
+### Main Objective
+
+Make the Reviews card match the “About this cake” card width and place it directly beneath it.
+
+### Changes
+
+- Moved `CustomerReviews` into the gallery/about column beneath the About card.
+- Styled the Reviews card to fill the same column width; Related Cakes remains below the main product section.
+- Updated project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed About and Reviews share the same 691 px desktop column width and 343 px mobile width, with Reviews directly beneath About and Related Cakes below the main product area.
+- No production deployment or database migration was attempted.
+
+## Session 30 - 2026-12-30
+
+### Main Objective
+
+Align the customization panel’s bottom edge with the end of the Reviews card.
+
+### Changes
+
+- Stretched the desktop product grid items so the customization panel matches the full height of the gallery/About/Reviews column.
+- Kept purchase actions at the bottom of the stretched panel and preserved content-sized stacked behavior on mobile.
+- Updated the project context and handoff notes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser measurements confirmed the desktop customization panel and Reviews card share the same bottom edge; mobile remains stacked without horizontal overflow.
+- No production deployment or database migration was attempted.
+
+## Session 41 - 2026-12-31
+
+### Main Objective
+
+Make saved delivery-address actions clearer and route customers to address management when needed.
+
+### Changes
+
+- Delivery checkout now offers Use my current address, Edit saved address, or Add a delivery address depending on saved-address availability.
+- Address management navigates to Account > Saved Addresses; customers can return to checkout from there.
+- Guests are prompted to sign in before accessing saved addresses. Cancelling leaves checkout open.
+- Added responsive action-row styling. Pickup remains address-free. No production frontend deployment was attempted.
+
+### Verification
+
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the build retains the existing chunk-size warning.
+- Browser verification of navigation and return flow remains pending.
+
+## Session 40 - 2026-12-31
+
+### Main Objective
+
+Make the saved-address action visible in the checkout Delivery/Pickup step so customers can use it efficiently.
+
+### Changes
+
+- The Delivery address section always shows “Use my current address”; it is enabled when a saved default or any saved address is available and otherwise disabled with guidance to save one in Account.
+- Checkout now passes the saved default address or the first available saved address.
+- The action is intentionally limited to Delivery because Personal Pickup does not need a customer delivery address.
+- No device geolocation, third-party geocoding, or production frontend deployment.
+
+### Verification
+
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the build retains the existing chunk-size warning.
+- Browser confirmed that checkout visibly shows the disabled action and account guidance when no saved address exists. Restoring an actual saved address remains untested.
+
+## Session 39 - 2026-12-31
+
+### Main Objective
+
+Add a checkout action to restore the customer's saved default delivery address.
+
+### Changes
+
+- Added “Use my current address” in the delivery-address section when a saved default address exists.
+- The action restores saved house number, street, barangay, city, province, and postal code; clears the optional building field (not part of saved addresses); and updates the order's composed address.
+- Did not add device geolocation or third-party reverse geocoding.
+- Updated project context, current state, and handoff notes. No production frontend deployment was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification remains pending; the shared browser page was on the storefront rather than a checkout with a saved-address fixture.
+
+## Session 38 - 2026-12-31
+
+### Main Objective
+
+Widen the checkout delivery address form and show a formatted preview after its inputs.
+
+### Changes
+
+- Increased the checkout modal max width while retaining the viewport-relative width on small screens.
+- Made the delivery address fieldset occupy the full checkout content width.
+- Added a white preview box below the fields that composes entered values as house number, building name, street, barangay, and city, omitting blank optional entries.
+- Updated project context, current state, and handoff notes. No production frontend deployment was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser screenshot confirmed the wide delivery form and preview box.
+
+## Session 37 - 2026-12-31
+
+### Main Objective
+
+Make the checkout delivery address form use the signup city and barangay dropdowns.
+
+### Changes
+
+- Replaced the duplicate freeform address in customer details with a structured delivery address section in the Delivery step.
+- Added house number, optional building name/number, street, city select, and a city-dependent barangay select matching signup.
+- Extracted Metro Manila city/barangay choices into shared data imported by both signup and checkout.
+- Reset barangay on city changes, validate that the selected barangay belongs to the selected city before continuing, and prefill values from the default saved address.
+- Preserved the composed address snapshot format sent to existing order APIs, including saved province and postal code.
+- Updated project context, current state, and handoff notes. No production frontend deployment was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed; existing line-ending warning remains for `src/pages/ProductPage.tsx`.
+- Browser check confirmed the city dropdown, disabled barangay dropdown before city selection, city-specific barangay options, and barangay reset when changing cities.
+
+## Session 36 - 2026-12-30
+
+### Main Objective
+
+Fix the product reference-image upload so it stores a private image with the order and can be viewed by Staff/Admin.
+
+### Changes
+
+- Added JPG/PNG client validation and upload progress, preview, removal, and error states to product customization. The uploaded storage path and file name travel with the configured cart item.
+- Added a private `order-reference-images` bucket migration with relational cart/order path columns.
+- Added authenticated-customer and guest-token-scoped upload/delete routes with file size, MIME, and signature checks; signed Staff/Admin access is limited to order items and expires after five minutes.
+- Added KV order ownership/path validation and Staff/Admin reference-image display; relational cart mapping, customer/guest ownership validation, and post-checkout path persistence/retry handling now preserve the image path despite existing atomic checkout RPCs not accepting that field.
+- Prevented deletion of files that are already attached to an order.
+- Guarded relational column additions so the migration also succeeds on the KV-only production schema.
+- Fixed the generic 404 message to refer to an unavailable backend endpoint rather than falsely claiming that the whole backend is undeployed.
+- Updated project context, current state, and next-session handoff notes.
+- Production investigation confirmed Edge Function version 34 was already active but lacked the new route. The database had the KV table/payment-proofs bucket and no relational tables; migration history was blank for older migrations.
+- With user approval, applied and recorded only `20261230000000` (public product-media bucket) and `20261230000200` (private order-reference bucket). Did not apply the unrelated older migrations or `20261230000100` relational metadata migration.
+- With user approval, deployed `make-server-ace761ff` to production version 35. Product-media and reference-image routes are registered; product-media bucket is public, reference-image bucket is private.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed; Git reported only an LF-to-CRLF warning for `src/pages/ProductPage.tsx`.
+- Deno CLI was unavailable locally; Supabase CLI successfully deployed the function bundle.
+- Production health probe returned 200. A no-session POST to `/orders/reference-images` reached the deployed route and returned 401 `Authentication required.`; authenticated uploads, order persistence, and Staff/Admin signed access still need an approved-account test.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing >500 kB build warning remains.
+
+## Session 35 - 2026-12-30
+
+### Main Objective
+
+Make long product review lists scrollable instead of letting many reviews expand the page.
+
+### Changes
+
+- Removed the three-review display limit from the product review list.
+- Added a focusable, labeled review region with a capped height and internal scrolling; the cap is shorter on mobile.
+- Updated project context, current state, and next-session handoff notes.
+- No production deployment or database migration was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- A temporary eight-card browser fixture confirmed the review list scrolls internally at the 360 px desktop and 300 px mobile caps.
+- No live product with many published reviews was available for end-to-end verification.
+
+## Session 34 - 2026-12-30
+
+### Main Objective
+
+Restore flavor-choice images without changing the product's main gallery.
+
+### Changes
+
+- Passed the existing store flavor-image map into the customer product page.
+- Added each flavor's staff-managed image to its existing selection card, with the local fallback image used when no custom image is set.
+- Kept flavor selection state separate from the main product media/gallery state.
+- Updated project context, current state, and next-session handoff notes.
+- No production deployment or database migration was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser check confirmed all four fallback flavor images loaded, selecting Chocolate left the main gallery image unchanged, and the 390 px layout had no horizontal overflow.
+- Custom uploaded flavor-image flow was not live-tested.
+
+## Session 33 - 2026-12-30
+
+### Main Objective
+
+Place Customization before Quantity in the product setup controls.
+
+### Changes
+
+- Swapped the Customization and Quantity fields in the product form without changing their state or behavior.
+- Updated project context, current state, and next-session handoff notes.
+- No production deployment or database migration was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser DOM order confirms Customization appears before Quantity.
+
+## Session 32 - 2026-12-30
+
+### Main Objective
+
+Make the selected Customization and Frosting options legible in the customer product form.
+
+### Changes
+
+- Changed the “Set size and finish” section to use full-width rows for Size, Quantity/Customization, and Frosting.
+- Kept Quantity and Customization side by side on wide screens; stacked them at widths below 1100 px so native select labels have enough room.
+- Updated project context, current state, and next-session handoff notes.
+- No production deployment or database migration was attempted.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser checks at 1440 px, 1024 px, and 390 px confirmed “Personalized colors” and “Creamy Frosting” fit; no horizontal page overflow was observed.
+
+## Session 31 - 2026-12-30
+
+### Main Objective
+
+Remove hard-coded review previews and use real published reviews throughout the customer-facing review pages.
+
+### Changes
+
+- Removed generated sample reviews and demo labels from the product summary, review detail, and review directory.
+- Updated loading, error, and empty states so missing backend data is not replaced with fictional feedback.
+- Displayed review photos already accepted by the completed-purchase review submission flow.
+- Removed the unused `isDemo` review type field and demo-only styles.
+- Existing review submission remains available from Account > Purchases for completed orders and is validated by the Edge Function.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser verification confirmed the product summary and review directory show truthful no-review states with no demo review cards.
+- Live submission/display testing remains pending an approved signed-in customer with a completed purchase.
+- No production deployment or database migration was attempted.

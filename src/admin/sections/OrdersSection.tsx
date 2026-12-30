@@ -1,10 +1,14 @@
+import { useState } from "react"
 import { Order, OrderStatus, PaymentStatus } from "../../types"
 import { orderDateTimeLabel, safeProductImage, sanitizeContact } from "../../utils/helpers"
 import { Button, Icon } from "../../components/ui"
+import { apiRequest } from "../../lib/backend"
 
 import type { AdminCtx } from "../useAdminDashboard"
 
 export function OrdersSection({ d }: { d: AdminCtx }) {
+  const [referenceUrls, setReferenceUrls] = useState<Record<string, string>>({})
+  const [referenceImageError, setReferenceImageError] = useState("")
   const {
     adminOrderError,
     completeOrder,
@@ -341,22 +345,55 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
             )}
           </div>
           <div className="admin-item-editor">
-            {selectedOrder.items.map((item) => (
-              <div key={item.id}>
-                <img src={safeProductImage(item.image)} alt={item.name} />
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {item.flavor} · {item.size}
-                  </small>
-                </span>
-                <label>
-                  Qty (read-only)
-                  <input type="number" min="1" value={item.quantity} readOnly />
-                </label>
-              </div>
-            ))}
+            {selectedOrder.items.map((item, index) => {
+              const referenceKey = `${selectedOrder.id}:${index + 1}`
+              const referenceUrl = referenceUrls[referenceKey]
+              const referenceUserId = selectedOrder.userId
+              return (
+                <div key={`${item.id}-${index}`}>
+                  <img src={safeProductImage(item.image)} alt={item.name} />
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small>
+                      {item.flavor} · {item.size}
+                    </small>
+                  </span>
+                  <label>
+                    Qty (read-only)
+                    <input type="number" min="1" value={item.quantity} readOnly />
+                  </label>
+                  {item.referenceImagePath && referenceUserId && (
+                    <div className="admin-payment-proof">
+                      <strong>Customer reference image</strong>
+                      {referenceUrl && (
+                        <a href={referenceUrl} target="_blank" rel="noreferrer">
+                          Open reference image
+                        </a>
+                      )}
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setReferenceImageError("")
+                          void apiRequest<{ url: string }>(
+                            `/admin/orders/${encodeURIComponent(referenceUserId)}/${encodeURIComponent(selectedOrder.id)}/reference-image/${index + 1}`,
+                          ).then(({ url }) => {
+                            setReferenceUrls((current) => ({ ...current, [referenceKey]: url }))
+                          }).catch((error: unknown) => {
+                            setReferenceImageError(
+                              error instanceof Error ? error.message : "The reference image could not be opened.",
+                            )
+                          })
+                        }}
+                      >
+                        {referenceUrl ? "Refresh secure link" : "View reference image"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
+          {referenceImageError && <p className="admin-form-error">{referenceImageError}</p>}
           {adminOrderError && <p className="admin-form-error">{adminOrderError}</p>}
           <div className="admin-editor-actions">
             <Button

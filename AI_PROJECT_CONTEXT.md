@@ -10,6 +10,9 @@ EATS Ria is a web-based cake ordering and management system for customers, staff
 - Backend: one Supabase Edge Function named `make-server-ace761ff`, implemented with Deno/Hono.
 - Authentication: Supabase Auth with PKCE browser sessions.
 - Primary deployed storage: Supabase KV table `kv_store_ace761ff` for profiles, addresses, carts, catalog, orders, reviews, staff accounts, and audit records.
+- Product gallery media: the public-read `product-media` Storage bucket is applied to the connected production project. Staff/Admin uploads go through authenticated Edge Function routes; the KV catalog stores up to four media URL/path/type records per product. JPG, PNG, GIF, and MP4 are accepted at up to 10 MB per file. The bucket is intentionally public for storefront delivery; uploads and unused-object cleanup remain server-authorized. The optional relational `products.media` column migration remains unapplied because production is KV-backed.
+- Customer order reference images: the private `order-reference-images` bucket and matching Edge Function routes are deployed to the connected production project. Local source carries customer/guest-scoped JPG/PNG paths (10 MB max) through cart and order persistence and allows Staff/Admin to request five-minute signed URLs. Authenticated upload/order/staff-view flows still need an end-to-end customer test.
+- Checkout delivery addresses use the same shared Metro Manila city and city-dependent barangay options as signup; changing the city clears the selected barangay. The wide delivery form shows a live formatted-address preview ordered as house number, building name, street, barangay, and city, while checkout sends the composed address snapshot expected by existing order APIs. The “Use my current address” action uses the saved default address or the first saved address. Customers can add/edit addresses from checkout in Account > Saved Addresses and return to checkout afterward; guests are prompted to sign in. Pickup does not require an address.
 - Optional relational backend: PostgreSQL relational routes behind `EATS_RIA_DATA_BACKEND=relational` in an explicitly matched non-production project. The schema, migrations, and test scripts are present.
 - Database: Supabase/PostgreSQL migrations and first-time setup SQL.
 - AI: Admin analytics and the authenticated-customer shopping assistant call Google's Gemini `generateContent` API through the shared Edge Function in KV and relational modes. `gemini_client.ts` owns the shared API request and response parsing; Admin analytics allowlists aggregate metrics. The customer assistant is rendered only for signed-in CUSTOMER accounts and independently enforces that role on the server. It answers known FAQs locally; other public menu/FAQ questions are sent only after the customer enables Gemini replies using the AI toggle beside the message box. A question-mark control beside the toggle opens the Gemini Free data-use disclosure, which also opens automatically when Gemini is enabled. The request contains only that question and allowlisted public product name/category/price/availability fields; no account, order, payment, or profile data or chat history is sent. The server rejects recognizable direct identifiers and private order/account intent before calling Google. Gemini replies are instructed to be concise and answer the specific question without restating it. Configure `GEMINI_API_KEY` and optional `GEMINI_MODEL` as Edge Function secrets; the default model is `gemini-3.1-flash-lite`. Gemini Free may use prompts and responses to improve products and may involve human review. The project owner confirmed Gemini API use was checked and permitted for this app; this confirmation has not been independently verified.
@@ -23,10 +26,12 @@ The configured public project reference is `pvdkydzahahzqtdlpvoc`. Only the publ
 - `src/pages/`: storefront, account, cart, tracking, gallery, reviews, and informational pages.
 - `src/components/`: shared UI including authentication, checkout, header/footer, receipt, cart, and public chatbot.
 - `src/admin/`: admin/staff dashboard, analytics, sections, modals, and dashboard state/actions.
+- `src/admin/ProductMediaEditor.tsx`: four-slot product gallery uploader used in the Staff/Admin product editor.
 - `src/lib/backend.ts`: frontend API, Supabase Auth, password, OAuth, and profile helpers.
 - `src/lib/supabaseClient.ts`: Supabase client and Edge Function URL construction.
 - `src/config/supabaseProject.ts`: public project reference and public anon key.
 - `src/data/catalog.ts`: local starter catalog and defaults.
+- `src/data/metroManilaLocations.ts`: shared city and city-dependent barangay choices for signup and delivery checkout.
 - `src/styles/`: application CSS.
 - `supabase/functions/make-server-ace761ff/`: Hono Edge Function, KV operations, and relational route registration.
 - `supabase/migrations/`: KV, storage, relational schema, and feature migrations.
@@ -52,6 +57,8 @@ Important KV namespaces include:
 
 The relational migration defines `profiles`, `addresses`, `categories`, `products`, `product_options`, `carts`, `cart_items`, `orders`, `order_items`, `payments`, `payment_proofs`, `reviews`, `business_settings`, `business_couriers`, and supporting indexes/triggers/RLS configuration.
 
+The additive product media migration adds a `media` JSONB column for relational catalog mode. Apply the `product-media` bucket and metadata migrations before deploying the matching Edge Function or enabling uploads. The known production project must not be changed without explicit approval.
+
 ## Authentication and Roles
 
 - CUSTOMER: shopping, account, address, cart, order, review, and customer profile operations.
@@ -72,6 +79,7 @@ Administrative session hydration is backend-verified; a frontend role claim alon
 - Customer cancellation is status-dependent.
 - Completed-purchase verification is required for named customer reviews.
 - Payment proof files are private and limited to supported image types and size limits.
+- Customer reference images are intended to remain private, are scoped to the uploading customer or guest token, and are exposed to operations staff only through order-checked signed URLs.
 - Admin/order mutation operations require server-side authorization.
 
 ## Existing UI and Design
@@ -95,7 +103,7 @@ The frontend is a custom EATS Ria branded storefront and dashboard rather than a
 - Customer chatbot Gemini use is opt-in per mounted session, limited to public menu/FAQ questions, and protected by a per-account in-memory rate limit (best effort per Edge Function instance, not a durable distributed quota).
 - The repository contains no automated Vitest/Jest test suite; available validation is typechecking, Vite build, Deno scripts, and manual/browser checks.
 - Guest checkout behavior must be verified against the active backend mode.
-- Deployment status and live Edge Function/Gemini health are not proven by repository files and require separate live verification.
+- Deployment status and live behavior must be verified against the connected project; see `AI_CURRENT_STATE.md` for checks and remaining gaps.
 
 ## Verified Features
 
@@ -112,6 +120,8 @@ The following have direct implementation evidence:
 - Staff/Admin catalog and category availability save workflows.
 - The customer home hero, featured product cards, and product gallery use the shared store catalog so removed products are not reintroduced from the static starter catalog.
 - Product management uses category filters, image/title cards, and a product edit dialog.
+- Product customization uses numbered steps, flavor-choice thumbnails (using staff-managed images when available and local defaults otherwise) independent from the product gallery, and a responsive four-slot image/GIF/video gallery. On wider customer product pages, the gallery, compact “About this cake” panel, and same-width Reviews card are stacked in the left column, with product details and customization on the right; the customization panel stretches to align with the Reviews card. These columns stack on narrow screens. Size and Frosting selectors use full-width rows; Customization precedes Quantity, and both stack at narrower widths to keep selected options legible. Related products appear below. Staff/Admin product editing exposes authenticated uploads for JPG, PNG, GIF, and MP4, up to 10 MB each.
+- Public review pages show only published backend reviews; hard-coded preview reviews have been removed. Product-page reviews display all published entries in a keyboard-focusable scrolling list when content exceeds its height limit. Customers submit reviews from Account > Purchases after a completed order, and both KV and relational routes validate purchase eligibility server-side.
 - Staff/Admin payment-confirmation support in the KV backend.
 - Staff sign-in and sign-out audit records, plus staff-account status snapshots for enabled, disabled, and deleted states.
 - Business analytics calculations and range filtering in the admin dashboard.
@@ -119,6 +129,9 @@ The following have direct implementation evidence:
 - CSV export and print/report UI in the admin implementation.
 - Relational PostgreSQL schema and guarded relational routes.
 - Private payment-proofs storage and signed proof retrieval.
+- Private order reference-image upload, cart/order persistence, and Staff/Admin signed retrieval are implemented in source; the private bucket migration and Edge Function version 35 are live in the connected production project, but customer-authenticated end-to-end behavior remains unverified.
 - Responsive store and admin sections, subject to browser verification.
 - Customer chatbot visibility is restricted to authenticated CUSTOMER accounts; server endpoints verify the role in both KV and relational modes.
 - Customer Gemini calls are opt-in, bounded, and limited to public customer text and catalog fields; no private account/order APIs are queried by the AI route.
+- Product-media upload routes and the public bucket are deployed to production; the relational metadata migration is not applied because production has no relational products table. Staff uploads and customer image/video rendering still need live verification.
+- Order reference-image deletion protection, KV/relational persistence, and Staff/Admin signed-image routes are deployed to production. The unauthenticated upload endpoint returned the expected 401 after deployment; authenticated upload, saved-order retrieval, and Staff/Admin viewing remain unverified.

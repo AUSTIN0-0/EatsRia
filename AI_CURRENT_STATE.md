@@ -1,10 +1,10 @@
 # EATS Ria Current State
 
-Last verified: 2026-12-29
+Last verified: 2026-12-31
 
 ## Current Development Phase
 
-NEEDS VERIFICATION — repository documentation and baseline established; live backend and browser validation remain outstanding.
+BACKEND DEPLOYED — reference-image and product-media routes are deployed in production Edge Function v35, and their Storage buckets are present. Authenticated end-to-end customer/staff testing and frontend publishing remain outstanding.
 
 ## Latest Completed Features
 
@@ -39,23 +39,63 @@ NEEDS VERIFICATION — repository documentation and baseline established; live b
 - SOURCE UPDATED: Removed the customer bot's broad cake/menu fallback that repeated the birthday FAQ for unrelated questions; unmatched public questions now reach Gemini after opt-in. The Gemini prompt requests a direct answer of at most two concise sentences without repeating the question.
 - SOURCE UPDATED: Moved the Gemini enable/disable control into the message composer beside the input; replaced the always-visible privacy disclosure with a question-mark control that opens a disclosure popover and automatically appears when Gemini is enabled.
 - VERIFIED: The question-mark disclosure refinement passes `npm run typecheck`, `npm run build`, and `git diff --check`; existing large-chunk warning remains.
-- CURRENT PRODUCTION: `make-server-ace761ff` is active at version 34; production `GEMINI_API_KEY` remains configured, and the Admin Gemini request was previously confirmed by the user.
+- CURRENT PRODUCTION: `make-server-ace761ff` is active at version 35; production `GEMINI_API_KEY` remains configured, and the Admin Gemini request was previously confirmed by the user.
+- SOURCE UPDATED: Checkout delivery now uses the signup address fields and shared city/barangay dropdown data. City changes reset barangay, saved default-address fields are prefilled, and the existing address string sent to order APIs is retained.
+- VERIFIED: Checkout form browser check showed the city select, initially disabled barangay select, barangay choices after city selection, and barangay reset when switching cities. `npm run typecheck`, `npm run build`, and `git diff --check` passed; existing Vite chunk-size warning remains.
+- SOURCE UPDATED: Widened the checkout modal and made the delivery address fieldset fill the available content width. Added a live formatted-address preview below the fields in house number, building name, street, barangay, city order.
+- VERIFIED: Browser screenshot showed the wide address form and full-width preview box; the preview updates as address inputs change. Typecheck/build/diff checks pass; existing chunk warning remains.
+- SOURCE UPDATED: Added “Use my current address” for customers with a saved default address. It restores the saved fields (including province/postal details) and refreshes the checkout address snapshot; no device geolocation or external geocoding is used.
+- SOURCE UPDATED: Made the saved-address action visible in the Delivery option even when no saved address is available, with an explanatory disabled state. It now uses the default saved address or the first saved address when no default is marked. Pickup remains address-free.
+- VERIFIED: Checkout browser showed the action in Step 3 while no saved address was available; it was disabled and explained how to enable it. Typecheck, build, and diff checks passed; restoring an actual saved address remains untested.
+- SOURCE UPDATED: Added active Add/Edit Saved Address navigation from checkout to Account > Saved Addresses, with a Continue checkout action after editing. Guests are asked to sign in first; checkout stays available if they cancel sign-in.
+- VERIFIED: Typecheck, build, and diff checks pass; the existing Vite chunk-size warning remains. Browser routing and actual saved-address restoration were not exercised in this session.
 - VERIFIED: The user received a successful Gemini Business AI response from production. The answer reported zero aggregates for the selected period; dashboard totals and date-range correctness still need comparison.
+- SOURCE UPDATED: Reorganized product customization into three numbered steps, simplified copy, and applied elegant serif headings with readable Inter body text. Flavor choices are text-only and no longer alter the product gallery or cart item image.
+- SOURCE UPDATED: Product gallery now supports up to four staff-managed JPG, PNG, GIF, or MP4 files (10 MB each), rendered as image/video media on the customer product page. Uploads and unused media cleanup use authenticated STAFF/ADMIN Edge Function routes and Supabase service-role Storage; clients do not write directly to Storage.
+- SOURCE UPDATED: Reordered the customer product page so the full-width gallery appears before full-width customization controls; related products and reviews follow below. The gallery and form controls use responsive widths.
+- SOURCE UPDATED: The desktop product page uses a left gallery/about column and right product-details/customization column; narrow screens stack these sections vertically.
+- SOURCE UPDATED: Moved Reviews directly below “About this cake” in the gallery column, matching its width; Related Cakes remains in its own section below.
+- SOURCE UPDATED: Stretched the desktop customization panel to align its bottom edge with the end of the Reviews card; kept the purchase actions anchored at the panel bottom.
+- SOURCE UPDATED: Removed fabricated review records and preview badges from the product summary, review detail page, and reviews directory. Those views now use published backend reviews with loading, error, and honest empty states; submitted review photos are displayed.
+- SOURCE UPDATED: Widened the Size, Customization, and Frosting selectors so selected option text remains legible; Quantity and Customization stack on narrower layouts.
+- SOURCE UPDATED: Placed Customization before Quantity in the “Set size and finish” controls.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` pass; browser DOM order confirms Customization appears before Quantity. Existing Vite >500 kB chunk warning remains.
+- SOURCE UPDATED: Restored flavor-choice thumbnails using staff-managed flavor images when available and local fallback images otherwise. These choice thumbnails are separate from the main product gallery.
+- VERIFIED: Browser check confirmed all four fallback thumbnails load, selecting Chocolate leaves the main gallery image unchanged, and the 390 px layout has no horizontal overflow. Custom uploaded-image flow remains unverified live.
+- SOURCE UPDATED: Product pages now show the full published review list in a keyboard-focusable scroll area when its content exceeds the responsive height limit.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` pass. A temporary eight-card browser fixture confirmed the review list scrolls within its 360 px desktop/300 px mobile cap; existing Vite >500 kB chunk warning remains. No live product with many published reviews was available.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` pass. Browser checks at 1440 px, 1024 px, and 390 px confirmed the long “Personalized colors” and “Creamy Frosting” selections fit their controls without page overflow. Existing Vite >500 kB chunk warning remains.
+- VERIFIED: Browser measurements confirmed the desktop customization panel and Reviews card have matching bottom edges; the mobile layout remains stacked with no horizontal overflow.
+- VERIFIED: Browser check confirmed About and Reviews use the same 691 px desktop column width and the same 343 px mobile width; Reviews begins beneath About, and Related Cakes follows the main product area.
+- VERIFIED: Browser check confirmed the gallery and compact about panel stack in the left desktop column, customization starts in the right column, and mobile stacks the sections without horizontal overflow.
+- VERIFIED: Browser check confirmed the gallery precedes customization in DOM and screen layout, the desktop content expands to 1280 px at a 1366 px viewport, and the 390 px mobile layout has no horizontal overflow. Changing flavor left the gallery image URL unchanged.
+- SOURCE UPDATED: Added `product-media` public bucket and relational product `media` JSONB migrations. These migrations and the Edge Function changes have not been deployed or applied to production.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed for the customization/gallery changes. Browser check confirmed selecting Chocolate did not change the main product image. Vite’s existing >500 kB chunk warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after the e-commerce row layout refinement. The existing Vite >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after restoring the gallery-first sequence. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after placing the about panel beside the gallery. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after grouping gallery/about on the left and customization on the right. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after placing Reviews above Related Cakes. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after moving Reviews under About. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after aligning customization height with Reviews. Vite’s existing >500 kB bundle warning remains.
+- VERIFIED: Browser checks confirmed product summary and Reviews directory show honest no-review states without demo cards when there are no published reviews. `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing bundle warning remains.
+- VERIFIED: Browser check confirmed customer reviews appear before related cakes in document and visual order.
 
 ## Currently Being Developed
 
-Customer Gemini implementation and the redundancy refinement are in the worktree; frontend typecheck/build pass. Edge Function v34 is deployed; production static frontend release and authenticated live customer verification remain outstanding.
+The static frontend changes remain local. The connected production Edge Function is deployed at version 35. The public `product-media` and private `order-reference-images` buckets are present. Production uses KV; the relational schema is absent, so the relational product-media metadata migration and unrelated historical migrations were not applied.
 
 ## Incomplete or Unverified Features
 
 - NEEDS VERIFICATION: authenticated production `/health`, `/auth/me`, and protected route behavior. An unauthenticated `/health` probe received HTTP 401 because the deployed function has JWT verification enabled.
 - NEEDS VERIFICATION: live staff audit and staff login/logout deduplication behavior.
-- NEEDS VERIFICATION: live database migration state.
+- VERIFIED: Production `kv_store_ace761ff` and `payment-proofs` exist; relational tables do not. Only migrations `20261230000000` (product-media bucket) and `20261230000200` (private reference-image bucket; relational column ALTERs are guarded) were applied/recorded. The other historical migrations remain absent from remote migration history and were deliberately not pushed.
 - NEEDS VERIFICATION: compare the zero aggregates reported by Gemini with the Analytics dashboard's selected date range and visible totals. Further free-tier quota remains subject to Google's limits. Gemini Free data-use terms apply to the real aggregate metrics the owner approved sending.
 - VERIFIED: customer-chat Edge Function deployed to production in version 34. A no-customer-session request returned 401, and a request exceeding the 16 KiB limit returned 413.
 - NEEDS FRONTEND RELEASE: the static frontend has not been published; the local Vite server returns HTTP 200 and serves the source fallback refinement.
 - NEEDS FRONTEND RELEASE/TEST: customer-only widget visibility and the question-mark Gemini disclosure are in local frontend source; a static-site production deployment was not attempted. The local Vite server returns HTTP 200.
 - NEEDS LIVE CUSTOMER TEST: verify a signed-in CUSTOMER can get a public answer after opt-in, private/order-specific content is blocked from Gemini, and the per-account limit returns 429. Guest/staff/admin rejection is enforced in source; only unauthenticated rejection was probed live.
+- NEEDS LIVE CUSTOMER TEST: submit a review from a completed purchase and confirm it appears on the public product review page; no customer credentials/order were available for this live check.
 - NEEDS VERIFICATION: production guest checkout and tracking behavior.
 - NEEDS VERIFICATION: relational mode deployment and test-suite execution.
 - NEEDS VERIFICATION: desktop, tablet, and mobile browser behavior.
@@ -66,11 +106,16 @@ Customer Gemini implementation and the redundancy refinement are in the worktree
 - NEEDS VERIFICATION: product/category persistence for Staff.
 - NEEDS VERIFICATION: live payment verification by Staff.
 - NEEDS VERIFICATION: Staff browser use of category filtering, product editing, and save/remove actions.
+- NEEDS LIVE TEST: Verify Staff/Admin product-media uploads and customer image/video rendering; the public bucket and Edge Function routes are deployed, while optional relational metadata is not installed because production uses KV.
+- NEEDS LIVE TEST: With approved customer/guest and Staff accounts, verify reference-image upload, replacement/removal, cart/order persistence, invalid/oversized file rejection, ownership checks, and Staff/Admin signed-image access. The unauthenticated upload request now reaches the deployed route and returns 401 as expected.
+- NEEDS BROWSER TEST: Verify customization and the four-slot media gallery at desktop and mobile widths with a signed-in Staff account and approved test media.
 
 ## Known Bugs
 
 - FIXED: The customer home page previously displayed hard-coded starter products in its hero, gallery, and featured section after those products were removed from the shared catalog.
 - Customer chatbot and Admin analytics AI remain separate in purpose and authorization: customer chat uses public menu/FAQ context only; Admin AI uses aggregate analytics only.
+- Flavor selection no longer changes product photos or the image carried into cart items. Product gallery media remains independent from the flavor choice.
+- SOURCE UPDATED: Product reference images are uploaded to private Storage instead of saving only a filename. Customer and guest storage paths are scoped and checked server-side; relational cart paths persist, order paths are retained for KV and relational modes, and Staff/Admin must request a signed URL for an order item. Files already attached to an order cannot be deleted through the upload route.
 
 ## Build and Test Status
 
@@ -78,6 +123,7 @@ Customer Gemini implementation and the redundancy refinement are in the worktree
 - `npm run typecheck`: COMPLETED/PASSES.
 - `npm run build`: COMPLETED/PASSES.
 - Latest customer-chat source: `npm run typecheck` and `npm run build` passed; existing >500 kB chunk warning remains.
+- Latest reference-image source: `npm run typecheck`, `npm run build`, and `git diff --check` passed; existing >500 kB chunk warning remains. Supabase deployed the Edge Function bundle; Deno CLI is unavailable locally.
 - Edge Function Deno validation: not run locally; Deno CLI is unavailable.
 - Vite bundle warning: NEEDS IMPROVEMENT (bundle exceeds 500 kB threshold).
 - Automated application test suite: PENDING; repository scripts are mainly isolated relational backend tests.
@@ -87,15 +133,15 @@ Customer Gemini implementation and the redundancy refinement are in the worktree
 - Frontend build: VERIFIED.
 - KV Edge Function source: VERIFIED.
 - Relational Edge Function source: VERIFIED behind guarded runtime configuration.
-- Live Supabase deployment: VERIFIED — `make-server-ace761ff` active at version 34 in production as of 2026-12-29.
-- Customer-chat Edge Function deployed at version 34; authenticated CUSTOMER generation remains unverified. Frontend hosting deployment was not attempted.
-- Live database migrations: NEEDS VERIFICATION.
-- Live payment-proofs Storage bucket: NEEDS VERIFICATION.
+- Live Supabase deployment: VERIFIED — `make-server-ace761ff` active at version 35 in production as of 2026-12-30.
+- Reference-image endpoint responds from the production function; a request using only the public anon token returned 401 `Authentication required.`, confirming route reachability without a signed-in customer session.
+- Product-media public and order-reference-images private buckets verified in production. Payment-proofs bucket remains private.
+- Static frontend hosting deployment was not attempted; local app must reload/retry and the frontend release remains outstanding.
 - Gemini service: LIVE REQUEST VERIFIED; production Gemini returned a response. Remaining concern is whether the aggregate data for the selected range is correctly showing zero.
 
 ## Database Migration Status
 
-The repository contains first-time KV setup, payment-proof bucket setup, relational schema migrations, anonymous review migration, guest checkout migration, downpayment migration, tax/fee migration, address replacement, atomic checkout, and staff-role migration. Applied state in the live Supabase project is unverified.
+The connected production database has the KV table but no relational `products`, `orders`, `cart_items`, `order_items`, or `profiles` tables. Storage migrations `20261230000000` and `20261230000200` were applied directly and marked applied in migration history. `20261230000100_add_product_media_metadata.sql` and the older historical migrations remain pending; do not run a full `db push` against production without reviewing/reconciling the absent migration history and schema first.
 
 ## Recent Changes
 
@@ -117,6 +163,7 @@ The repository contains first-time KV setup, payment-proof bucket setup, relatio
 - Session 18 added account-only customer chatbot Gemini support with opt-in disclosure, public catalog allowlisting, private/order-intent blocking, body and rate limits, KV/relational CUSTOMER authorization, and a shared Gemini API client. Frontend typecheck/build pass; Edge Function v33 is deployed, while frontend release and authenticated live customer testing remain pending.
 - Session 19 removed the broad generic cake/menu fallback that repeated the birthday FAQ and updated Gemini to answer directly in at most two concise sentences. Edge Function v34 is deployed; anonymous route probe still returns 401. Frontend release and authenticated customer testing remain pending.
 - Session 21 replaced the always-visible Gemini privacy text with a question-mark disclosure control beside the AI toggle; the disclosure opens automatically when Gemini is enabled. Typecheck/build/diff checks passed; frontend release remains pending.
+- Session 22 reorganized product customization into a guided three-step layout, decoupled flavor selection from images/cart photos, and added four public product-media slots with Staff/Admin-authorized JPG/PNG/GIF/MP4 uploads. Added bucket and relational metadata migrations; production deployment/migration and authenticated upload remain pending.
 
 ## Discrepancies Between Historical Audit and Verified Code
 

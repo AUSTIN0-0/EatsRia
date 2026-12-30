@@ -9,6 +9,8 @@ import {
   generateCustomerChatReply,
 } from "./ai_customer_chat.ts";
 import { generateAnalyticsInsight } from "./ai_analytics.ts";
+import { registerProductMediaRoutes } from "./product_media_routes.ts";
+import { registerOrderReferenceRoutes } from "./order_reference_routes.ts";
 import { registerRelationalRoutes } from "./relational_routes.tsx";
 
 const PREFIX = "/make-server-ace761ff";
@@ -53,6 +55,10 @@ app.use(`${PREFIX}/ai/customer-chat`, bodyLimit({
   maxSize: 16 * 1024,
   onError: (c) => c.json({ error: "Chat request is too large." }, 413),
 }));
+app.use(`${PREFIX}/admin/store/products/*`, bodyLimit({
+  maxSize: 11 * 1024 * 1024,
+  onError: (c) => c.json({ error: "Product media must be 10 MB or smaller." }, 413),
+}));
 
 const body = async (c: any) => {
   try {
@@ -60,6 +66,14 @@ const body = async (c: any) => {
   } catch {
     return {};
   }
+};
+
+const sha256 = async (value: string) => {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 };
 
 const getUser = async (c: any): Promise<AuthUser | null> => {
@@ -126,6 +140,35 @@ const requireOperations = async (c: any) => {
   return auth;
 };
 
+if (!relationalBackendEnabled) {
+  registerProductMediaRoutes(app, {
+    adminClient,
+    requireOperations,
+    readCatalog: async () => {
+      const catalog = await kv.get("catalog");
+      return Array.isArray(catalog) ? catalog : [];
+    },
+  });
+  registerOrderReferenceRoutes(app, {
+    adminClient,
+    requireUser,
+    requireOperations,
+    sha256,
+    resolveReferencePath: async (userId, orderId, lineNumber) => {
+      const order = await kv.get(`order:${userId}:${orderId}`);
+      return String(order?.items?.[lineNumber - 1]?.referenceImagePath || "") || null;
+    },
+    isReferenceImageAttached: async (path) => {
+      const ownerId = path.match(/^customers\/([0-9a-f-]{36})\//i)?.[1];
+      if (!ownerId) return false;
+      const orders = await kv.getByPrefix(`order:${ownerId}:`);
+      return orders.some((order: any) =>
+        (order.items || []).some((item: any) => item.referenceImagePath === path)
+      );
+    },
+  });
+}
+
 const required = (data: Record<string, unknown>, fields: string[]) =>
   fields.filter((field) => !String(data[field] ?? "").trim());
 const validContact = (value: unknown) => /^\d{11}$/.test(String(value ?? ""));
@@ -176,6 +219,7 @@ const ADMIN_ORDER_EDIT_FIELDS = new Set([
 const PAYMENT_PROOF_BUCKET = "payment-proofs";
 const MAX_PAYMENT_PROOF_BYTES = 2 * 1024 * 1024;
 const MAX_REVIEW_PHOTO_BYTES = 2 * 1024 * 1024;
+const CUSTOMER_REFERENCE_PATH = /^customers\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|png)$/i;
 const reviewPhotoError = "Review photos must be JPG or PNG files up to 2 MB.";
 const parseImageData = (value: unknown, maxBytes: number) => {
   const match = String(value || "").match(
@@ -533,6 +577,15 @@ app.post(`${PREFIX}/orders`, async (c) => {
     if (product.available === false) {
       return c.json({ error: `${product.name || "A selected product"} is currently unavailable.` }, 409);
     }
+    const referenceImagePath = String(submitted.referenceImagePath || "");
+    if (
+      referenceImagePath &&
+      (auth.profile.role !== "CUSTOMER" ||
+        !CUSTOMER_REFERENCE_PATH.test(referenceImagePath) ||
+        !referenceImagePath.startsWith(`customers/${auth.user.id}/`))
+    ) {
+      return c.json({ error: "The reference image does not belong to this customer." }, 400);
+    }
     const size = String(submitted.size || "6 inch");
     const design = String(submitted.design || "Standard design");
     const sizeFee = size.startsWith("8") ? 450 : size.startsWith("10") ? 850 : 0;
@@ -552,6 +605,8 @@ app.post(`${PREFIX}/orders`, async (c) => {
       price: unitPrice,
       quantity,
       customizationFee,
+      referenceName: String(submitted.referenceName || "").replace(/[\u0000-\u001f]/g, "").slice(0, 255),
+      referenceImagePath,
     });
   }
   const validatedTotal = validatedItems.reduce(

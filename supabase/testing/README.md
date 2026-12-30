@@ -52,6 +52,21 @@ products and may involve human review. The Admin AI sends allowlisted aggregate
 business metrics, not customer-level order records; do not enter customer names,
 contact details, or order IDs in the prompt.
 
+Product gallery media testing also requires applying these additive migrations
+to the isolated project before deploying the updated Edge Function:
+
+```text
+20261230000000_create_product_media_bucket.sql
+20261230000100_add_product_media_metadata.sql
+```
+
+The first creates a public-read `product-media` bucket that accepts JPG, PNG,
+GIF, and MP4 files up to 10 MB each. Storefront reads use public URLs, while
+uploads and unused-object cleanup are restricted to authenticated Staff/Admin
+Edge Function routes. The second migration adds JSONB product gallery metadata
+for relational mode. Do not apply these migrations to the production project
+without explicit approval.
+
 Anonymous review testing also requires applying the additive
 `20261017000000_add_anonymous_reviews.sql` migration in the isolated project
 and setting this public frontend build flag only in the isolated workspace:

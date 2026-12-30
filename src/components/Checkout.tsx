@@ -7,39 +7,71 @@ import {
   paymentMethodLabel,
   sanitizeContact,
 } from "../utils/helpers"
+import { barangaysByCity, deliveryCities } from "../data/metroManilaLocations"
 import { Button, Icon } from "./ui"
+
+type DeliveryAddressFields = {
+  houseNumber: string
+  buildingName: string
+  street: string
+  barangay: string
+  city: string
+  province: string
+  postalCode: string
+}
+
+const formatDeliveryAddress = (address: DeliveryAddressFields) =>
+  [
+    address.houseNumber,
+    address.buildingName,
+    address.street,
+    address.barangay,
+    [address.city, address.province, address.postalCode].filter(Boolean).join(" "),
+  ]
+    .filter(Boolean)
+    .join(", ")
 
 export function Checkout({
   close,
   complete,
+  openAddressSettings,
   items,
   profile,
   defaultAddress,
   preferredPayment,
   guest,
   guestSubmissionEnabled,
+  guestAccessToken,
 }: {
   close: () => void
   complete: (data: CheckoutData) => Promise<void>
+  openAddressSettings: () => void
   items: CartItem[]
   profile: CustomerProfile
   defaultAddress?: SavedAddress
   preferredPayment: Order["paymentMethod"]
   guest: boolean
   guestSubmissionEnabled: boolean
+  guestAccessToken: string
 }) {
   const [step, setStep] = useState(1)
   const [orderSpeed, setOrderSpeed] = useState<"regular" | "rush">("regular")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState("")
+  const [deliveryAddress, setDeliveryAddress] = useState<DeliveryAddressFields>(() => ({
+    houseNumber: defaultAddress?.house || "",
+    buildingName: "",
+    street: defaultAddress?.street || "",
+    barangay: defaultAddress?.barangay || "",
+    city: defaultAddress?.city || "",
+    province: defaultAddress?.province || "",
+    postalCode: defaultAddress?.postalCode || "",
+  }))
   const [data, setData] = useState<CheckoutData>({
     customerName: guest ? "" : profile.fullName,
     contact: guest ? "" : profile.contact,
     email: guest ? "" : profile.email,
-    address:
-      !guest && defaultAddress
-        ? `${defaultAddress.house} ${defaultAddress.street}, ${defaultAddress.barangay}, ${defaultAddress.city}, ${defaultAddress.province} ${defaultAddress.postalCode}`
-        : "",
+    address: !guest ? formatDeliveryAddress(deliveryAddress) : "",
     preferredDate: "",
     preferredTime: "",
     orderType: "REGULAR",
@@ -53,10 +85,30 @@ export function Checkout({
     proofName: "",
     paymentProofData: "",
     checkoutRequestId: crypto.randomUUID(),
-    guestAccessToken: `${crypto.randomUUID()}${crypto.randomUUID()}`,
+    guestAccessToken,
   })
   const update = <K extends keyof CheckoutData>(key: K, value: CheckoutData[K]) =>
     setData((current) => ({ ...current, [key]: value }))
+  const updateDeliveryAddress = (field: keyof DeliveryAddressFields, value: string) => {
+    const next = { ...deliveryAddress, [field]: value }
+    if (field === "city") next.barangay = ""
+    setDeliveryAddress(next)
+    update("address", formatDeliveryAddress(next))
+  }
+  const useSavedAddress = () => {
+    if (!defaultAddress) return
+    const savedDeliveryAddress: DeliveryAddressFields = {
+      houseNumber: defaultAddress.house,
+      buildingName: "",
+      street: defaultAddress.street,
+      barangay: defaultAddress.barangay,
+      city: defaultAddress.city,
+      province: defaultAddress.province,
+      postalCode: defaultAddress.postalCode,
+    }
+    setDeliveryAddress(savedDeliveryAddress)
+    update("address", formatDeliveryAddress(savedDeliveryAddress))
+  }
   const itemsSubtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
   // Disabled until Testing backend deployed AND rush API regression passes.
   const rushCheckoutReady = import.meta.env.VITE_EATS_RIA_RUSH_CHECKOUT_TESTING === "true"
@@ -66,6 +118,21 @@ export function Checkout({
     new Date(Date.now() + 8 * 60 * 60 * 1000 + days * 86400000).toISOString().slice(0, 10)
   const earliestAllowedDate = minOrderDate(orderSpeed === "rush" ? 3 : 7)
   const validSchedule = Boolean(data.preferredDate && data.preferredDate >= earliestAllowedDate)
+  const validDeliveryAddress = Boolean(
+    deliveryAddress.houseNumber.trim() &&
+      deliveryAddress.street.trim() &&
+      deliveryCities.some((city) => city === deliveryAddress.city) &&
+      (barangaysByCity[deliveryAddress.city] || []).includes(deliveryAddress.barangay),
+  )
+  const formattedDeliveryAddress = [
+    deliveryAddress.houseNumber.trim(),
+    deliveryAddress.buildingName.trim(),
+    deliveryAddress.street.trim(),
+    deliveryAddress.barangay,
+    deliveryAddress.city,
+  ]
+    .filter(Boolean)
+    .join(", ")
   let businessSettings: Record<string, string | boolean> = {}
   try {
     businessSettings = JSON.parse(localStorage.getItem("eats-ria-admin-settings") || "{}")
@@ -78,7 +145,7 @@ export function Checkout({
       : step === 2
         ? Boolean(validSchedule && data.preferredTime)
         : step === 3
-          ? Boolean(data.fulfillment === "Delivery" ? data.address : true)
+            ? data.fulfillment !== "Delivery" || validDeliveryAddress
           : data.paymentMethod === "COD/COP" || Boolean(data.paymentProofData)
   const submitOrder = async () => {
     if (submitting) return
@@ -184,14 +251,6 @@ export function Checkout({
                   onChange={(event) => update("email", event.target.value)}
                   type="email"
                   placeholder="you@email.com"
-                />
-              </label>
-              <label className="full">
-                Delivery address <small>If applicable</small>
-                <input
-                  value={data.address}
-                  onChange={(event) => update("address", event.target.value)}
-                  placeholder="Your complete address"
                 />
               </label>
             </div>
@@ -341,14 +400,88 @@ export function Checkout({
                 </fieldset>
               )}
               {data.fulfillment === "Delivery" && (
-                <label className="full">
-                  Complete delivery address
-                  <input
-                    value={data.address}
-                    onChange={(event) => update("address", event.target.value)}
-                    placeholder="House/unit, street, barangay"
-                  />
-                </label>
+                <fieldset className="signup-section signup-address checkout-delivery-address full">
+                  <legend>Delivery address</legend>
+                  <div className="checkout-saved-address-action">
+                    <Button
+                      variant="secondary"
+                      disabled={!defaultAddress}
+                      onClick={useSavedAddress}
+                    >
+                      Use my current address
+                    </Button>
+                    <Button variant="ghost" onClick={openAddressSettings}>
+                      {defaultAddress ? "Edit saved address" : "Add a delivery address"}
+                    </Button>
+                    <small>
+                      {defaultAddress
+                        ? "Or update your saved address in your account."
+                        : "Add an address to your account to use it at checkout."}
+                    </small>
+                  </div>
+                  <div className="signup-field-grid signup-address-grid">
+                    <label>
+                      House Number <span className="required-mark" aria-label="Required">*</span>
+                      <input
+                        required
+                        value={deliveryAddress.houseNumber}
+                        onChange={(event) => updateDeliveryAddress("houseNumber", event.target.value)}
+                        placeholder="House number"
+                      />
+                    </label>
+                    <label>
+                      Building Name or Number <small>Optional</small>
+                      <input
+                        value={deliveryAddress.buildingName}
+                        onChange={(event) => updateDeliveryAddress("buildingName", event.target.value)}
+                        placeholder="Building name or number"
+                      />
+                    </label>
+                    <label className="signup-street-field">
+                      Street <span className="required-mark" aria-label="Required">*</span>
+                      <input
+                        required
+                        value={deliveryAddress.street}
+                        onChange={(event) => updateDeliveryAddress("street", event.target.value)}
+                        placeholder="Street"
+                      />
+                    </label>
+                    <label>
+                      City <span className="required-mark" aria-label="Required">*</span>
+                      <select
+                        required
+                        value={deliveryAddress.city}
+                        onChange={(event) => updateDeliveryAddress("city", event.target.value)}
+                      >
+                        <option value="">Select city</option>
+                        {deliveryCities.map((cityOption) => (
+                          <option key={cityOption} value={cityOption}>{cityOption}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Barangay <span className="required-mark" aria-label="Required">*</span>
+                      <select
+                        required
+                        value={deliveryAddress.barangay}
+                        onChange={(event) => updateDeliveryAddress("barangay", event.target.value)}
+                        disabled={!deliveryAddress.city}
+                      >
+                        <option value="">Select barangay</option>
+                        {(barangaysByCity[deliveryAddress.city] || []).map((barangayOption) => (
+                          <option key={barangayOption} value={barangayOption}>{barangayOption}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="checkout-address-preview">
+                    <span>Formatted delivery address</span>
+                    <p>
+                      {formattedDeliveryAddress ||
+                        "Your delivery address will appear here as you complete the fields."}
+                    </p>
+                  </div>
+                </fieldset>
               )}
               {data.fulfillment === "Delivery" ? (
                 <label className="full">

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { apiRequest } from "../lib/backend"
 import { Product, Review } from "../types"
-import { ReviewCard, demoReviewsForProduct } from "./ReviewCard"
+import { ReviewCard } from "./ReviewCard"
 import { Icon } from "./ui"
 
 export function CustomerReviews({
@@ -39,7 +39,6 @@ export function CustomerReviews({
     window.addEventListener("storage", refreshFromStorage)
     return () => window.removeEventListener("storage", refreshFromStorage)
   }, [product.id])
-  const reviews = realReviews.length ? realReviews : demoReviewsForProduct(product)
   const genuineAverage = realReviews.length
     ? realReviews.reduce((sum, review) => sum + review.rating, 0) / realReviews.length
     : 0
@@ -53,11 +52,7 @@ export function CustomerReviews({
         <div className="reviews-heading-actions">
           {realReviews.length > 0 && (
             <div className="rating-summary">
-              <strong>
-                {realReviews.length
-                  ? `${genuineAverage.toFixed(1)} / 5`
-                  : "No customer ratings yet"}
-              </strong>
+              <strong>{genuineAverage.toFixed(1)} / 5</strong>
               <span>
                 {realReviews.length} verified customer review
                 {realReviews.length === 1 ? "" : "s"}
@@ -70,25 +65,23 @@ export function CustomerReviews({
       {!reviewsLoading && reviewsError && (
         <p className="review-message">Customer reviews are temporarily unavailable.</p>
       )}
-      {!reviewsLoading && !reviewsError && realReviews.length === 0 && (
-        <p className="review-demo-note">
-          Frontend-only design previews are shown for this product until real published reviews are
-          available.
-        </p>
+      {!reviewsLoading && !reviewsError && realReviews.length > 0 && (
+        <div
+          className="review-list"
+          role="region"
+          aria-label="Customer review list"
+          tabIndex={0}
+        >
+          {realReviews.map((review) => (
+            <ReviewCard review={review} onOpen={viewAllReviews} key={review.id} />
+          ))}
+        </div>
       )}
-      {!reviewsLoading && !reviewsError && reviews.length > 0 ? (
-        <>
-          <div className="review-list">
-            {reviews.slice(0, 3).map((review) => (
-              <ReviewCard review={review} onOpen={viewAllReviews} key={review.id} />
-            ))}
-          </div>
-        </>
-      ) : (
+      {!reviewsLoading && !reviewsError && realReviews.length === 0 && (
         <div className="review-empty-state">
           <Icon name="star" />
           <strong>No reviews yet</strong>
-          <p>Purchased this cake? Be the first verified customer to review it.</p>
+          <p>Customers with a completed purchase can leave the first review from Purchases.</p>
         </div>
       )}
       <p className="review-eligibility">

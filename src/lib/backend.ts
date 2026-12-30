@@ -37,7 +37,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const headers = new Headers(options.headers)
   headers.set("apikey", supabasePublicKey)
   headers.set("Authorization", `Bearer ${session?.access_token || supabasePublicKey}`)
-  if (options.body !== undefined && !headers.has("Content-Type")) {
+  if (
+    options.body !== undefined &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
     headers.set("Content-Type", "application/json")
   }
   let response: Response
@@ -55,7 +59,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (!response.ok) {
     const fallback =
       response.status === 404
-        ? "The EATS Ria backend is not deployed in the connected project."
+        ? "This EATS Ria backend endpoint is unavailable in the connected project. Deploy the matching Edge Function version, then retry."
         : `The backend request failed with status ${response.status}.`
     throw new Error(payload.error || payload.message || fallback)
   }

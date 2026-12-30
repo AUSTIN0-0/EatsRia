@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { apiRequest } from "../lib/backend"
 import { Product, Review } from "../types"
-import { ReviewCard, demoReviewsForProduct } from "../components/ReviewCard"
+import { ReviewCard } from "../components/ReviewCard"
 import { Icon } from "../components/ui"
 import { safeProductImage } from "../utils/helpers"
 
@@ -38,7 +38,6 @@ export function ReviewsPage({
     window.addEventListener("storage", refreshFromStorage)
     return () => window.removeEventListener("storage", refreshFromStorage)
   }, [product.id])
-  const reviews = realReviews.length ? realReviews : demoReviewsForProduct(product)
   const genuineAverage = realReviews.length
     ? realReviews.reduce((sum, review) => sum + review.rating, 0) / realReviews.length
     : 0
@@ -52,16 +51,11 @@ export function ReviewsPage({
         <div>
           <span className="product-category">{product.category}</span>
           <h1>{product.name} Reviews</h1>
-          <p>
-            Real published feedback appears first. Clearly labeled design previews are shown only
-            when this product has no customer reviews.
-          </p>
+          <p>Published reviews from customers who completed a purchase.</p>
         </div>
         {realReviews.length > 0 && (
           <div className="rating-summary">
-            <strong>
-              {realReviews.length ? `${genuineAverage.toFixed(1)} / 5` : "No customer ratings yet"}
-            </strong>
+            <strong>{genuineAverage.toFixed(1)} / 5</strong>
             <span>
               {realReviews.length} verified customer review
               {realReviews.length === 1 ? "" : "s"}
@@ -73,17 +67,18 @@ export function ReviewsPage({
       {!reviewsLoading && reviewsError && (
         <p className="review-message">Customer reviews are temporarily unavailable.</p>
       )}
-      {!reviewsLoading && !reviewsError && reviews.length > 0 ? (
+      {!reviewsLoading && !reviewsError && realReviews.length > 0 && (
         <section className="reviews-page-list review-list">
-          {reviews.map((review) => (
+          {realReviews.map((review) => (
             <ReviewCard review={review} key={review.id} />
           ))}
         </section>
-      ) : (
+      )}
+      {!reviewsLoading && !reviewsError && realReviews.length === 0 && (
         <div className="review-empty-state">
           <Icon name="star" />
-          <strong>No reviews available for this cake yet</strong>
-          <p>Choose another cake from the Menu to browse its reviews.</p>
+          <strong>No reviews yet for this cake</strong>
+          <p>Verified reviews from completed purchases will appear here.</p>
         </div>
       )}
     </main>

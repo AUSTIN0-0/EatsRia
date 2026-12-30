@@ -4,6 +4,8 @@ import {
   generateCustomerChatReply,
 } from "./ai_customer_chat.ts";
 import { generateAnalyticsInsight } from "./ai_analytics.ts";
+import { registerProductMediaRoutes } from "./product_media_routes.ts";
+import { registerOrderReferenceRoutes } from "./order_reference_routes.ts";
 
 const PREFIX = "/make-server-ace761ff";
 const PROOF_BUCKET = "payment-proofs";
@@ -36,6 +38,7 @@ const COURIERS = [
   "Not applicable",
 ];
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const REFERENCE_IMAGE_PATH = /^(?:customers\/[0-9a-f-]{36}|guests\/[a-f0-9]{64})\/[0-9a-f-]{36}\.(?:jpg|png)$/i;
 // EATS_RIA_STEP25_FLAVOR_IMAGE_MANAGER — isolated public product-choice photos.
 // Each upload is authorized by requireAdmin(); the browser never writes Storage directly.
 const FLAVOR_IMAGE_BUCKET = "eats-ria-flavor-images";
@@ -175,6 +178,7 @@ const productResponse = (row: any) => ({
   description: row.description,
   price: Number(row.base_price),
   image: row.image_url,
+  media: Array.isArray(row.media) ? row.media : [],
   tag: row.tag || undefined,
   available: row.available,
   stock: row.stock ?? undefined,
@@ -201,8 +205,38 @@ const itemResponse = (row: any) => ({
   colors: row.colors,
   personalizedFor: row.personalized_for,
   referenceName: row.reference_name,
+  referenceImagePath: row.reference_image_path || "",
   customizationFee: Number(row.customization_fee),
 });
+
+const getReferencePathUpdates = (items: any[], ownerPrefix: string) => {
+  const updates: Array<{ lineNumber: number; path: string }> = [];
+  for (const [index, item] of items.entries()) {
+    const path = String(item?.referenceImagePath || "");
+    if (!path) continue;
+    if (!REFERENCE_IMAGE_PATH.test(path) || !path.startsWith(ownerPrefix)) return null;
+    updates.push({ lineNumber: index + 1, path });
+  }
+  return updates;
+};
+
+const persistReferencePathUpdates = async (
+  db: any,
+  orderId: string,
+  updates: Array<{ lineNumber: number; path: string }>,
+) => {
+  for (const update of updates) {
+    const result = await db.from("order_items")
+      .update({ reference_image_path: update.path })
+      .eq("order_id", orderId)
+      .eq("line_number", update.lineNumber)
+      .select("line_number")
+      .maybeSingle();
+    if (result.error) return result.error;
+    if (!result.data) return new Error("The referenced order item could not be found.");
+  }
+  return null;
+};
 
 const orderResponse = (row: any) => {
   const payment = Array.isArray(row.payments) ? row.payments[0] : row.payments;
@@ -429,6 +463,38 @@ export function registerRelationalRoutes(
     return auth;
   };
 
+  registerProductMediaRoutes(app, {
+    adminClient,
+    requireOperations,
+    readCatalog: async () => {
+      const result = await client().from("products").select("id,media");
+      if (result.error) throw result.error;
+      return result.data || [];
+    },
+  });
+  registerOrderReferenceRoutes(app, {
+    adminClient,
+    requireUser,
+    requireOperations,
+    sha256,
+    resolveReferencePath: async (userId, orderId, lineNumber) => {
+      const order = await client().from("orders").select("id")
+        .eq("id", orderId).eq("legacy_owner_key", userId).maybeSingle();
+      if (order.error) throw order.error;
+      if (!order.data) return null;
+      const item = await client().from("order_items").select("reference_image_path")
+        .eq("order_id", orderId).eq("line_number", lineNumber).maybeSingle();
+      if (item.error) throw item.error;
+      return item.data?.reference_image_path || null;
+    },
+    isReferenceImageAttached: async (path) => {
+      const item = await client().from("order_items").select("id")
+        .eq("reference_image_path", path).limit(1).maybeSingle();
+      if (item.error) throw item.error;
+      return Boolean(item.data);
+    },
+  });
+
   const loadOrders = async (userId?: string) => {
     let query = client().from("orders")
       .select(orderSelect)
@@ -463,6 +529,7 @@ export function registerRelationalRoutes(
       colors: row.colors,
       personalizedFor: row.personalized_for,
       referenceName: row.reference_name,
+      referenceImagePath: row.reference_image_path || "",
       customizationFee: Number(row.customization_fee),
     }));
   };
@@ -788,6 +855,16 @@ export function registerRelationalRoutes(
       : { data: [], error: null };
     if (products.error) return databaseError(c, products.error, "Products could not be checked.");
     const prices = new Map((products.data || []).map((row: any) => [Number(row.id), Number(row.base_price)]));
+    const invalidReference = data.cart.some((item: any) => {
+      const path = String(item.referenceImagePath || "");
+      return path && (
+        !REFERENCE_IMAGE_PATH.test(path) ||
+        !path.startsWith(`customers/${auth.user.id}/`)
+      );
+    });
+    if (invalidReference) {
+      return c.json({ error: "A cart reference image does not belong to this customer." }, 400);
+    }
     const rows = data.cart.map((item: any) => ({
       cart_id: cart.data.id,
       product_id: Number(item.id),
@@ -811,6 +888,7 @@ export function registerRelationalRoutes(
       colors: item.colors || "",
       personalized_for: item.personalizedFor || "",
       reference_name: item.referenceName || "",
+      reference_image_path: item.referenceImagePath || "",
       customization_fee: Number(item.customizationFee || 0),
     }));
     const cleared = await client().from("cart_items").delete().eq("cart_id", cart.data.id);
@@ -914,6 +992,13 @@ export function registerRelationalRoutes(
     }
     const email = bounded(data.email, 254).toLowerCase();
     const guestTokenHash = await sha256(String(data.guestAccessToken));
+    const guestReferenceUpdates = getReferencePathUpdates(
+      data.items,
+      `guests/${guestTokenHash}/`,
+    );
+    if (!guestReferenceUpdates) {
+      return c.json({ error: "A reference image does not belong to this checkout." }, 400);
+    }
     const checkoutId = String(data.checkoutRequestId);
     const existing = await client().from("orders").select(orderSelect)
       .eq("checkout_request_id", checkoutId)
@@ -924,8 +1009,19 @@ export function registerRelationalRoutes(
       return databaseError(c, existing.error, "Guest checkout could not be checked.");
     }
     if (existing.data) {
+      const attachmentError = await persistReferencePathUpdates(
+        client(), existing.data.id, guestReferenceUpdates,
+      );
+      if (attachmentError) {
+        return databaseError(c, attachmentError, "Order reference images could not be linked. Retry this checkout.", 503);
+      }
+      const refreshed = await client().from("orders").select(orderSelect)
+        .eq("id", existing.data.id).single();
+      if (refreshed.error) {
+        return databaseError(c, refreshed.error, "Guest order could not be reloaded.", 503);
+      }
       return c.json({
-        order: orderResponse(existing.data),
+        order: orderResponse(refreshed.data),
         guestAccessToken: data.guestAccessToken,
       });
     }
@@ -964,6 +1060,7 @@ export function registerRelationalRoutes(
     }
     const byId = new Map<number, any>((products.data || []).map((row: any) => [Number(row.id), row]));
     const itemRows = [];
+    const guestReferencePrefix = `guests/${await sha256(data.guestAccessToken)}/`;
     for (const [index, submitted] of data.items.entries()) {
       const product = byId.get(Number(submitted.id));
       const quantity = Number(submitted.quantity);
@@ -975,6 +1072,14 @@ export function registerRelationalRoutes(
         quantity > 20
       ) {
         return c.json({ error: "One or more order items are invalid or unavailable." }, 409);
+      }
+      const referenceImagePath = String(submitted.referenceImagePath || "");
+      if (
+        referenceImagePath &&
+        (!REFERENCE_IMAGE_PATH.test(referenceImagePath) ||
+          !referenceImagePath.startsWith(guestReferencePrefix))
+      ) {
+        return c.json({ error: "The reference image does not belong to this checkout." }, 400);
       }
       const size = bounded(submitted.size || "6 inch", 80);
       const flavor = bounded(submitted.flavor || "Vanilla", 80);
@@ -1043,6 +1148,7 @@ export function registerRelationalRoutes(
         colors: bounded(submitted.colors, 200),
         personalized_for: bounded(submitted.personalizedFor, 200),
         reference_name: bounded(submitted.referenceName, 255),
+        reference_image_path: referenceImagePath,
         customization_fee: customizationFee,
       });
     }
@@ -1168,10 +1274,21 @@ export function registerRelationalRoutes(
           console.error("Guest checkout claim completion requires manual reconciliation.");
           return c.json({ error: "Order exists but checkout confirmation needs reconciliation. Contact support with the same checkout request ID." }, 503);
         }
+        const attachmentError = await persistReferencePathUpdates(
+          client(), retry.data.id, guestReferenceUpdates,
+        );
+        if (attachmentError) {
+          return databaseError(c, attachmentError, "Order reference images could not be linked. Retry this checkout.", 503);
+        }
         // Keep the existing proof intact. Never delete a potentially
         // referenced object during a concurrent retry.
+        const refreshed = await client().from("orders").select(orderSelect)
+          .eq("id", retry.data.id).single();
+        if (refreshed.error) {
+          return databaseError(c, refreshed.error, "Guest order could not be reloaded.", 503);
+        }
         return c.json({
-          order: orderResponse(retry.data),
+          order: orderResponse(refreshed.data),
           guestAccessToken: data.guestAccessToken,
           trackingExpiresAt: retry.data.guest_access_expires_at,
         }, 200);
@@ -1196,6 +1313,12 @@ export function registerRelationalRoutes(
     if (completeClaim.error || completeClaim.data !== true) {
       console.error("Guest checkout claim completion needs reconciliation.");
       return c.json({ error: "Order saved but checkout confirmation needs reconciliation. Contact support with the same checkout request ID." }, 503);
+    }
+    const attachmentError = await persistReferencePathUpdates(
+      client(), created.data, guestReferenceUpdates,
+    );
+    if (attachmentError) {
+      return databaseError(c, attachmentError, "Order was saved but its reference image could not be linked. Retry this checkout.", 503);
     }
     const saved = await client().from("orders").select(orderSelect)
       .eq("id", created.data).single();
@@ -1368,7 +1491,24 @@ export function registerRelationalRoutes(
            previous.data.customer_user_id !== auth.user.id)) {
         return c.json({ error: "Checkout request already exists for another account." }, 409);
       }
-      return c.json({ order: orderResponse(previous.data) });
+      const referenceUpdates = auth.profile.role === "CUSTOMER"
+        ? getReferencePathUpdates(data.items, `customers/${auth.user.id}/`)
+        : getReferencePathUpdates(data.items, "no-customer-path/");
+      if (!referenceUpdates) {
+        return c.json({ error: "A reference image does not belong to this customer." }, 400);
+      }
+      const attachmentError = await persistReferencePathUpdates(
+        client(), previous.data.id, referenceUpdates,
+      );
+      if (attachmentError) {
+        return databaseError(c, attachmentError, "Order reference images could not be linked. Retry this checkout.", 503);
+      }
+      const refreshed = await client().from("orders").select(orderSelect)
+        .eq("id", previous.data.id).single();
+      if (refreshed.error) {
+        return databaseError(c, refreshed.error, "Order could not be reloaded.", 503);
+      }
+      return c.json({ order: orderResponse(refreshed.data) });
     }
 
     // Quick API-side validation avoids unnecessary Storage uploads. SQL independently
@@ -1419,6 +1559,15 @@ export function registerRelationalRoutes(
           return c.json({ error: `Invalid ${type.toLowerCase()} option.` }, 409);
         }
       }
+      const referenceImagePath = String(submitted.referenceImagePath || "");
+      if (
+        referenceImagePath &&
+        (auth.profile.role !== "CUSTOMER" ||
+          !REFERENCE_IMAGE_PATH.test(referenceImagePath) ||
+          !referenceImagePath.startsWith(`customers/${auth.user.id}/`))
+      ) {
+        return c.json({ error: "The reference image does not belong to this customer." }, 400);
+      }
       relationalItems.push({
         product_id: Number(product.id),
         quantity,
@@ -1432,7 +1581,14 @@ export function registerRelationalRoutes(
         colors: bounded(submitted.colors, 200),
         personalized_for: bounded(submitted.personalizedFor, 200),
         reference_name: bounded(submitted.referenceName, 255),
+        reference_image_path: referenceImagePath,
       });
+    }
+    const referenceUpdates = auth.profile.role === "CUSTOMER"
+      ? getReferencePathUpdates(data.items, `customers/${auth.user.id}/`)
+      : getReferencePathUpdates(data.items, "no-customer-path/");
+    if (!referenceUpdates) {
+      return c.json({ error: "A reference image does not belong to this customer." }, 400);
     }
 
     const proofPath = parsedProof
@@ -1495,7 +1651,18 @@ export function registerRelationalRoutes(
           const cleanup = await client().storage.from(PROOF_BUCKET).remove([proofPath]);
           if (cleanup.error) console.error("Could not clean unused concurrent proof upload.");
         }
-        return c.json({ order: orderResponse(reconcile.data) }, 200);
+        const attachmentError = await persistReferencePathUpdates(
+          client(), reconcile.data.id, referenceUpdates,
+        );
+        if (attachmentError) {
+          return databaseError(c, attachmentError, "Order reference images could not be linked. Retry this checkout.", 503);
+        }
+        const refreshed = await client().from("orders").select(orderSelect)
+          .eq("id", reconcile.data.id).single();
+        if (refreshed.error) {
+          return databaseError(c, refreshed.error, "Order could not be reloaded.", 503);
+        }
+        return c.json({ order: orderResponse(refreshed.data) }, 200);
       }
       if (!reconcile.error && proofPath) {
         const cleanup = await client().storage.from(PROOF_BUCKET).remove([proofPath]);
@@ -1510,6 +1677,12 @@ export function registerRelationalRoutes(
     if (created.data.created === false && proofPath) {
       const cleanup = await client().storage.from(PROOF_BUCKET).remove([proofPath]);
       if (cleanup.error) console.error("Failed to clean duplicate retry's unused proof upload.");
+    }
+    const attachmentError = await persistReferencePathUpdates(
+      client(), created.data.order_id, referenceUpdates,
+    );
+    if (attachmentError) {
+      return databaseError(c, attachmentError, "Order was saved but its reference image could not be linked. Retry this checkout.", 503);
     }
     const saved = await client().from("orders").select(orderSelect)
       .eq("id", created.data.order_id).single();
@@ -1943,6 +2116,7 @@ export function registerRelationalRoutes(
           description: product.description || "",
           base_price: Number(product.price),
           image_url: product.image || "",
+          media: Array.isArray(product.media) ? product.media : [],
           tag: product.tag || null,
           available: product.available !== false,
           stock: product.stock ?? null,

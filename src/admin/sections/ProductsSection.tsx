@@ -3,6 +3,7 @@ import { useState } from "react"
 import { safeProductImage } from "../../utils/helpers"
 import { Button, Icon } from "../../components/ui"
 import type { Product } from "../../types"
+import { ProductMediaEditor, removeUnusedProductMedia } from "../ProductMediaEditor"
 
 import {
   EATS_RIA_FLAVOR_FALLBACK_IMAGES,
@@ -15,6 +16,7 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
   const [selectedCategory, setSelectedCategory] = useState("All")
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [editingDraft, setEditingDraft] = useState<Product | null>(null)
+  const [mediaUploading, setMediaUploading] = useState(false)
   const {
     catalog,
     categoryNames,
@@ -66,15 +68,74 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
       item.id === editingProduct.id ? editingDraft : item,
     )
     if (await saveCatalog(nextCatalog, `${editingDraft.name} was updated.`)) {
+      const currentPaths = new Set(
+        (editingDraft.media || []).flatMap((item) => item?.path ? [item.path] : []),
+      )
+      const removedPaths = (editingProduct.media || [])
+        .flatMap((item) => item?.path ? [item.path] : [])
+        .filter((path) => !currentPaths.has(path))
+      try {
+        await removeUnusedProductMedia(editingProduct.id, removedPaths)
+      } catch (error) {
+        setProductError(
+          error instanceof Error
+            ? `Product saved, but old media cleanup failed: ${error.message}`
+            : "Product saved, but old media cleanup failed.",
+        )
+        return
+      }
       setEditingProduct(null)
       setEditingDraft(null)
     }
   }
 
-  const closeEditor = () => {
+  const closeEditor = async () => {
+    if (editingProduct && editingDraft) {
+      const persistedPaths = new Set(
+        (editingProduct.media || []).flatMap((item) => item?.path ? [item.path] : []),
+      )
+      const temporaryPaths = (editingDraft.media || [])
+        .flatMap((item) => item?.path ? [item.path] : [])
+        .filter((path) => !persistedPaths.has(path))
+      try {
+        await removeUnusedProductMedia(editingProduct.id, temporaryPaths)
+      } catch (error) {
+        setProductError(
+          error instanceof Error ? error.message : "Unused product media could not be removed.",
+        )
+        return
+      }
+    }
     setEditingProduct(null)
     setEditingDraft(null)
     setProductError("")
+  }
+
+  const removeProduct = async () => {
+    if (!editingProduct || !editingDraft) return
+    const paths = new Set(
+      [...(editingProduct.media || []), ...(editingDraft.media || [])]
+        .flatMap((item) => item?.path ? [item.path] : []),
+    )
+    if (
+      await saveCatalog(
+        catalog.filter((item) => item.id !== editingProduct.id),
+        `${editingProduct.name} was removed.`,
+      )
+    ) {
+      try {
+        await removeUnusedProductMedia(editingProduct.id, [...paths])
+      } catch (error) {
+        setProductError(
+          error instanceof Error
+            ? `Product removed, but its gallery media cleanup failed: ${error.message}`
+            : "Product removed, but its gallery media cleanup failed.",
+        )
+        return
+      }
+      setEditingProduct(null)
+      setEditingDraft(null)
+    }
   }
 
   return (
@@ -238,6 +299,9 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
           Showing {displayedProducts.length} {displayedProducts.length === 1 ? "product" : "products"}
           {selectedCategory !== "All" ? ` in ${selectedCategory}` : ""}
         </p>
+        <p className="staff-product-media-help">
+          Select a product to manage its customer gallery. Each product can show up to four JPG, PNG, GIF, or MP4 files.
+        </p>
         <div className="staff-product-grid">
           {displayedProducts.map((product) => (
             <button
@@ -258,7 +322,7 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
       </div>
       {editingProduct && editingDraft && (
         <div className="overlay staff-product-editor-overlay" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) closeEditor()
+          if (event.target === event.currentTarget && !mediaUploading && !productSaving) void closeEditor()
         }}>
           <section
             className="admin-product-dialog staff-product-editor"
@@ -266,7 +330,7 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
             aria-modal="true"
             aria-labelledby="staff-product-editor-title"
           >
-            <button type="button" className="modal-close" onClick={closeEditor} aria-label="Close product editor"><Icon name="close" /></button>
+            <button type="button" className="modal-close" disabled={mediaUploading || productSaving} onClick={() => void closeEditor()} aria-label="Close product editor"><Icon name="close" /></button>
             <span className="eyebrow">Product details</span>
             <h2 id="staff-product-editor-title">Edit Product</h2>
             <div className="admin-product-form">
@@ -320,14 +384,29 @@ export function ProductsSection({ d }: { d: AdminCtx }) {
                 <input type="checkbox" checked={editingDraft.available !== false} onChange={(event) => setEditingDraft({ ...editingDraft, available: event.target.checked })} />
                 Available in the customer menu
               </label>
+              <div className="full">
+                <ProductMediaEditor
+                  productId={editingProduct.id}
+                  media={editingDraft.media || []}
+                  persistedPaths={(editingProduct.media || []).flatMap((item) => item?.path ? [item.path] : [])}
+                  disabled={productSaving || developmentPreview}
+                  onBusyChange={setMediaUploading}
+                  onChange={(media) => setEditingDraft((current) => {
+                    if (!current) return current
+                    return {
+                      ...current,
+                      media,
+                      image: media.find((item) => item?.kind === "image")?.url || current.image,
+                    }
+                  })}
+                />
+              </div>
             </div>
             {productError && <p className="admin-form-error" role="alert">{productError}</p>}
             <div className="admin-dialog-actions">
-              <Button variant="ghost" disabled={productSaving || developmentPreview} onClick={async () => {
-                if (await saveCatalog(catalog.filter((item) => item.id !== editingProduct.id), `${editingProduct.name} was removed.`)) closeEditor()
-              }}>Remove product</Button>
-              <Button variant="secondary" disabled={productSaving} onClick={closeEditor}>Cancel</Button>
-              <Button disabled={productSaving || developmentPreview} onClick={() => void saveProduct()}>{productSaving ? "Saving…" : "Save product"}</Button>
+              <Button variant="ghost" disabled={productSaving || mediaUploading || developmentPreview} onClick={() => void removeProduct()}>Remove product</Button>
+              <Button variant="secondary" disabled={productSaving || mediaUploading} onClick={() => void closeEditor()}>Cancel</Button>
+              <Button disabled={productSaving || mediaUploading || developmentPreview} onClick={() => void saveProduct()}>{productSaving ? "Saving…" : "Save product"}</Button>
             </div>
           </section>
         </div>
