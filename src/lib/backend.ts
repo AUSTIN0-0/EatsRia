@@ -25,6 +25,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     path === "/auth/signup" ||
     (method === "POST" && path === "/guest/orders") ||
     (method === "GET" && /^\/guest\/orders\/[^/]+$/.test(path)) ||
+    (method === "GET" && /^\/guest\/orders\/[^/]+\/messages$/.test(path)) ||
+    (method === "POST" &&
+      /^\/guest\/orders\/[^/]+\/(messages|balance-payment)$/.test(path)) ||
     (method === "GET" && /^\/reviews\/[^/]+$/.test(path))
   if (import.meta.env.MODE === "development" && hasDevelopmentAdminSession() && !isPublicRequest) {
     throw new Error(

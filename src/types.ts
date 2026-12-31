@@ -61,6 +61,7 @@ export type OrderStatus =
   | "ORDER CONFIRMED"
   | "PREPARING"
   | "READY FOR PICKUP / DELIVERY"
+  | "OUT FOR DELIVERY"
   | "COMPLETED"
   | "CANCELLED"
 
@@ -72,6 +73,29 @@ export type PaymentStatus =
   | "FAILED"
   | "REFUNDED"
   | "COD/COP"
+
+export type OrderActivity = {
+  id: string
+  senderRole: "ADMIN" | "STAFF" | "CUSTOMER" | "SYSTEM"
+  senderName: string
+  text: string
+  subject?: string
+  courierTrackingUrl?: string
+  createdAt: string
+}
+
+export type OrderRefundRequest = {
+  status: "PENDING" | "APPROVED" | "REJECTED" | "REFUNDED"
+  amount: number
+  reason: string
+  requestedAt: string
+  requestedByName: string
+  decidedAt?: string
+  decidedByName?: string
+  decisionReason?: string
+  refundedAt?: string
+  refundedByName?: string
+}
 
 export type Order = {
   id: string
@@ -95,6 +119,15 @@ export type Order = {
   requiredDownpayment?: number
   verifiedDownpayment?: number
   remainingBalance?: number
+  balancePaymentStatus?: "NOT_REQUIRED" | "DUE" | "FOR VERIFICATION" | "PAID"
+  balancePaymentAmount?: number
+  verifiedBalancePayment?: number
+  balancePaymentProofPath?: string
+  balancePaymentProofName?: string
+  balancePaymentSubmittedAt?: string
+  balancePaymentVerifiedAt?: string
+  messages?: OrderActivity[]
+  refundRequest?: OrderRefundRequest
   approvedAt?: string
   proofName?: string
   paymentProofPath?: string

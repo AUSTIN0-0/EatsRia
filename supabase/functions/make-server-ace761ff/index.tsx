@@ -14,6 +14,13 @@ import { registerOrderReferenceRoutes } from "./order_reference_routes.ts";
 import { registerRelationalRoutes } from "./relational_routes.tsx";
 import { registerPaymentQrRoutes } from "./payment_qr_routes.ts";
 import { registerKvGuestOrderRoutes } from "./kv_guest_order_routes.ts";
+import { registerKvOrderWorkflowRoutes } from "./kv_order_workflow_routes.ts";
+import {
+  MAX_ORDER_MESSAGES,
+  appendOrderActivity,
+  createOrderActivity,
+  orderStatusNotification,
+} from "./order_workflow.ts";
 import { isPaterosDelivery } from "./payment_policy.ts";
 
 const PREFIX = "/make-server-ace761ff";
@@ -190,9 +197,24 @@ const ORDER_STATUSES = [
   "ORDER CONFIRMED",
   "PREPARING",
   "READY FOR PICKUP / DELIVERY",
+  "OUT FOR DELIVERY",
   "COMPLETED",
   "CANCELLED",
 ] as const;
+const ALLOWED_ORDER_TRANSITIONS: Record<string, string[]> = {
+  "PENDING PAYMENT VERIFICATION": ["CANCELLED"],
+  "PENDING ADMIN CONFIRMATION": ["CANCELLED"],
+  "ORDER CONFIRMED": ["PREPARING", "CANCELLED"],
+  "PREPARING": ["READY FOR PICKUP / DELIVERY", "CANCELLED"],
+  "READY FOR PICKUP / DELIVERY": [
+    "OUT FOR DELIVERY",
+    "COMPLETED",
+    "CANCELLED",
+  ],
+  "OUT FOR DELIVERY": ["COMPLETED"],
+  "COMPLETED": [],
+  "CANCELLED": [],
+};
 const PAYMENT_STATUSES = [
   "PENDING",
   "FOR VERIFICATION",
@@ -265,7 +287,11 @@ const validReviewPhoto = (value: unknown) =>
   !String(value || "") ||
   Boolean(parseImageData(value, MAX_REVIEW_PHOTO_BYTES));
 const orderResponse = (order: any) => {
-  const { paymentProofUrl: _paymentProofUrl, ...safeOrder } = order || {};
+  const {
+    paymentProofUrl: _paymentProofUrl,
+    messages: _messages,
+    ...safeOrder
+  } = order || {};
   return safeOrder;
 };
 const publicReview = (review: any) => ({
@@ -284,6 +310,16 @@ if (!relationalBackendEnabled) {
     get: kv.get,
     sha256,
     isPaterosDelivery,
+    parseImageData,
+  });
+  registerKvOrderWorkflowRoutes(app, {
+    adminClient,
+    get: kv.get,
+    set: kv.set,
+    sha256,
+    requireUser,
+    requireOperations,
+    requireAdmin,
     parseImageData,
   });
 }
@@ -621,6 +657,32 @@ app.post(`${PREFIX}/orders`, async (c) => {
   ) {
     return c.json({ error: "Select a valid order status." }, 400);
   }
+  if (Object.hasOwn(data, "status") && String(data.status) !== String(existing.status)) {
+    const nextStatus = String(data.status);
+    if (!(ALLOWED_ORDER_TRANSITIONS[String(existing.status)] || []).includes(nextStatus)) {
+      return c.json({
+        error: `Order status cannot move from ${existing.status} to ${nextStatus}.`,
+      }, 409);
+    }
+    if (
+      nextStatus === "OUT FOR DELIVERY" &&
+      existing.fulfillment !== "Delivery"
+    ) {
+      return c.json({ error: "Only delivery orders can be marked out for delivery." }, 409);
+    }
+    if (
+      ["OUT FOR DELIVERY", "COMPLETED"].includes(nextStatus) &&
+      existing.paymentMethod !== "COD/COP" &&
+      Number(existing.remainingBalance || 0) > 0
+    ) {
+      return c.json({
+        error: "Verify the remaining balance before sending or completing this order.",
+      }, 409);
+    }
+    if ((Array.isArray(existing.messages) ? existing.messages : []).length >= MAX_ORDER_MESSAGES) {
+      return c.json({ error: "This order message history is full." }, 409);
+    }
+  }
   if (
     auth.profile.role === "ADMIN" &&
     data.paymentStatus !== undefined &&
@@ -951,17 +1013,24 @@ app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
   const paymentMethod = String(existing.paymentMethod || "");
   const total = Number(existing.total || 0);
   const now = new Date().toISOString();
+  if ((Array.isArray(existing.messages) ? existing.messages : []).length >= MAX_ORDER_MESSAGES) {
+    return c.json({ error: "This order message history is full." }, 409);
+  }
   if (paymentMethod === "COD/COP") {
-    const order = {
+    const order = appendOrderActivity({
       ...existing,
       status: "ORDER CONFIRMED",
       paymentStatus: "COD/COP",
       requiredDownpayment: 0,
       verifiedDownpayment: 0,
       remainingBalance: total,
+      balancePaymentStatus: "NOT_REQUIRED",
       approvedAt: now,
-      updatedAt: now,
-    };
+    }, createOrderActivity(
+      "SYSTEM",
+      "EATS Ria",
+      "Your cash-on-delivery order was approved and confirmed.",
+    ));
     await kv.set(key, order);
     return c.json({ order: orderResponse(order) });
   }
@@ -976,16 +1045,23 @@ app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
       400,
     );
   }
-  const order = {
+  const remainingBalance = Math.max(0, total - amount);
+  const order = appendOrderActivity({
     ...existing,
     status: "ORDER CONFIRMED",
-    paymentStatus: "DOWNPAYMENT VERIFIED",
+    paymentStatus: remainingBalance === 0 ? "PAID" : "DOWNPAYMENT VERIFIED",
     requiredDownpayment: required,
     verifiedDownpayment: amount,
-    remainingBalance: Math.max(0, total - amount),
+    remainingBalance,
+    balancePaymentStatus: remainingBalance === 0 ? "PAID" : "DUE",
     approvedAt: now,
-    updatedAt: now,
-  };
+  }, createOrderActivity(
+    "SYSTEM",
+    "EATS Ria",
+    remainingBalance === 0
+      ? `Staff verified payment of ₱${amount.toLocaleString()}. Your order is fully paid and confirmed.`
+      : `Staff verified your downpayment of ₱${amount.toLocaleString()}. The remaining balance of ₱${remainingBalance.toLocaleString()} is ready to pay in order tracking.`,
+  ));
   await kv.set(key, order);
   return c.json({ order: orderResponse(order) });
 });
@@ -1009,9 +1085,21 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
   if (data.paymentMethod === "COD/COP" || data.paymentStatus === "COD/COP") {
     return c.json({ error: "COD/COP is temporarily unavailable." }, 400);
   }
+  if (
+    ["DOWNPAYMENT VERIFIED", "PAID", "REFUNDED"].includes(
+      String(data.paymentStatus || ""),
+    )
+  ) {
+    return c.json({
+      error: "Verified and refunded payment states must use their dedicated workflows.",
+    }, 403);
+  }
   const suppliedFields = Object.keys(data);
+  const allowedFields = auth.profile.role === "STAFF"
+    ? new Set(["status"])
+    : ADMIN_ORDER_EDIT_FIELDS;
   const unsupportedFields = suppliedFields.filter((field) =>
-    !ADMIN_ORDER_EDIT_FIELDS.has(field)
+    !allowedFields.has(field)
   );
   if (unsupportedFields.length) {
     return c.json({
@@ -1046,6 +1134,62 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     )
   ) {
     return c.json({ error: "Select a valid order status." }, 400);
+  }
+  if (
+    Object.hasOwn(data, "status") &&
+    String(data.status) !== String(existing.status)
+  ) {
+    const nextStatus = String(data.status);
+    if (
+      !(ALLOWED_ORDER_TRANSITIONS[String(existing.status)] || []).includes(
+        nextStatus,
+      )
+    ) {
+      return c.json({
+        error: `Order status cannot move from ${existing.status} to ${nextStatus}.`,
+      }, 409);
+    }
+    if (nextStatus === "OUT FOR DELIVERY" && existing.fulfillment !== "Delivery") {
+      return c.json({
+        error: "Only delivery orders can move to Out for Delivery.",
+      }, 409);
+    }
+    if (
+      nextStatus === "COMPLETED" &&
+      existing.fulfillment === "Delivery" &&
+      existing.status !== "OUT FOR DELIVERY"
+    ) {
+      return c.json({
+        error: "A delivery order must be marked Out for Delivery before completion.",
+      }, 409);
+    }
+    const remainingBalance = Number(
+      existing.remainingBalance ??
+        (existing.paymentStatus === "PAID"
+          ? 0
+          : Math.max(
+              0,
+              Number(existing.total || 0) -
+                Number(existing.verifiedDownpayment || 0),
+            )),
+    );
+    if (
+      ["OUT FOR DELIVERY", "COMPLETED"].includes(nextStatus) &&
+      existing.paymentMethod !== "COD/COP" &&
+      (remainingBalance > 0 || existing.paymentStatus !== "PAID")
+    ) {
+      return c.json({
+        error: "Online payments must be fully verified before delivery or completion.",
+      }, 409);
+    }
+    if (
+      orderStatusNotification(nextStatus, String(existing.fulfillment || "")) &&
+      (Array.isArray(existing.messages) ? existing.messages : []).length >= MAX_ORDER_MESSAGES
+    ) {
+      return c.json({
+        error: "This order message history is full. Contact an administrator.",
+      }, 409);
+    }
   }
   if (Object.hasOwn(data, "status")) updates.status = String(data.status);
   if (
@@ -1110,11 +1254,23 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     updates.notes = notes;
   }
 
-  const order = {
+  let order = {
     ...existing,
     ...updates,
     updatedAt: new Date().toISOString(),
   };
+  if (Object.hasOwn(updates, "status") && updates.status !== existing.status) {
+    const message = orderStatusNotification(
+      String(updates.status),
+      String(order.fulfillment || ""),
+    );
+    if (message) {
+      order = appendOrderActivity(
+        order,
+        createOrderActivity("SYSTEM", "EATS Ria", message),
+      );
+    }
+  }
   await kv.set(key, order);
   return c.json({ order: orderResponse(order) });
 });

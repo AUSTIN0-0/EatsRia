@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Order, OrderStatus } from "../types"
 import { Button, Icon, SectionTitle } from "../components/ui"
 import { paymentSummaryLabel, safeProductImage } from "../utils/helpers"
 import { apiRequest } from "../lib/backend"
+import { paymentQrPublicUrl } from "../lib/paymentQr"
+import { OrderConversation } from "../components/OrderConversation"
 
 export function TrackingPage({
   orders,
@@ -16,13 +18,45 @@ export function TrackingPage({
   const [order, setOrder] = useState(activeOrderId || "")
   const [searched, setSearched] = useState(false)
   const [trackedOrder, setTrackedOrder] = useState<Order>()
+  const [trackedGuestToken, setTrackedGuestToken] = useState("")
   const [trackingError, setTrackingError] = useState("")
   const [trackingLoading, setTrackingLoading] = useState(false)
+  const [businessSettings, setBusinessSettings] = useState<Record<string, string | boolean>>({})
+  const [paymentSettingsError, setPaymentSettingsError] = useState("")
+  const [balancePaymentProofData, setBalancePaymentProofData] = useState("")
+  const [balancePaymentProofName, setBalancePaymentProofName] = useState("")
+  const [balancePaymentError, setBalancePaymentError] = useState("")
+  const [balancePaymentSaving, setBalancePaymentSaving] = useState(false)
+  useEffect(() => {
+    let active = true
+    void apiRequest<{ business?: Record<string, string | boolean> }>("/store")
+      .then(({ business }) => {
+        if (active) {
+          setBusinessSettings(business || {})
+          setPaymentSettingsError("")
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPaymentSettingsError(
+            error instanceof Error
+              ? error.message
+              : "Payment settings could not be loaded.",
+          )
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   const trackOrder = async () => {
     if (trackingLoading || !order.trim()) return
     const orderId = order.trim().toUpperCase()
     setSearched(true)
     setTrackedOrder(undefined)
+    setTrackedGuestToken("")
+    setBalancePaymentProofData("")
+    setBalancePaymentProofName("")
     setTrackingError("")
     setTrackingLoading(true)
     const guestToken = sessionStorage.getItem(`eats-ria-guest-order:${orderId}`)
@@ -33,6 +67,7 @@ export function TrackingPage({
           { headers: { "X-Guest-Order-Token": guestToken } },
         )
         setTrackedOrder(result.order)
+        setTrackedGuestToken(guestToken)
       } else {
         const localOrder = orders.find(
           (item) => item.id.toUpperCase() === orderId && !item.isGuest,
@@ -55,6 +90,7 @@ export function TrackingPage({
     "ORDER CONFIRMED",
     "PREPARING",
     "READY FOR PICKUP / DELIVERY",
+    "OUT FOR DELIVERY",
     "COMPLETED",
   ]
   const currentStep = trackedOrder ? steps.indexOf(trackedOrder.status) : -1
@@ -63,6 +99,82 @@ export function TrackingPage({
     !trackedOrder.isHistorical &&
     !trackedOrder.isGuest &&
     ["ORDER CONFIRMED", "PREPARING"].includes(trackedOrder.status)
+  const remainingBalance = trackedOrder
+    ? Number(
+        trackedOrder.remainingBalance ??
+          (trackedOrder.paymentStatus === "PAID"
+            ? 0
+            : Math.max(
+                0,
+                Number(trackedOrder.total || 0) -
+                  Number(trackedOrder.verifiedDownpayment || 0),
+              )),
+      )
+    : 0
+  const balanceDue =
+    trackedOrder &&
+    trackedOrder.paymentMethod !== "COD/COP" &&
+    Number(trackedOrder.verifiedDownpayment || 0) > 0 &&
+    remainingBalance > 0 &&
+    (trackedOrder.balancePaymentStatus === "DUE" ||
+      (!trackedOrder.balancePaymentStatus &&
+        trackedOrder.paymentStatus === "DOWNPAYMENT VERIFIED"))
+  const balanceProofPending =
+    trackedOrder?.balancePaymentStatus === "FOR VERIFICATION"
+  const qrPathKey =
+    trackedOrder?.paymentMethod === "GCash"
+      ? "gcashQrPath"
+      : trackedOrder?.paymentMethod === "Metrobank"
+        ? "metrobankQrPath"
+        : trackedOrder?.paymentMethod === "Maribank"
+          ? "maribankQrPath"
+          : ""
+  const balanceQrUrl = paymentQrPublicUrl(
+    qrPathKey ? String(businessSettings[qrPathKey] || "") : "",
+  )
+  const updateTrackedOrder = (updated: Order) => {
+    setTrackedOrder((current) =>
+      current?.id === updated.id ? { ...current, ...updated } : current,
+    )
+  }
+  const submitBalancePayment = async () => {
+    if (
+      !trackedOrder ||
+      !balanceDue ||
+      !balancePaymentProofData ||
+      balancePaymentSaving
+    ) {
+      return
+    }
+    setBalancePaymentSaving(true)
+    setBalancePaymentError("")
+    try {
+      const endpoint = trackedGuestToken
+        ? `/guest/orders/${encodeURIComponent(trackedOrder.id)}/balance-payment`
+        : `/orders/${encodeURIComponent(trackedOrder.id)}/balance-payment`
+      const result = await apiRequest<{ order: Order }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({
+          paymentProofData: balancePaymentProofData,
+          proofName: balancePaymentProofName,
+        }),
+        ...(trackedGuestToken
+          ? { headers: { "X-Guest-Order-Token": trackedGuestToken } }
+          : {}),
+      })
+      updateTrackedOrder(result.order)
+      setBalancePaymentProofData("")
+      setBalancePaymentProofName("")
+    } catch (error) {
+      setBalancePaymentError(
+        error instanceof Error
+          ? error.message
+          : "The balance payment proof could not be submitted.",
+      )
+    } finally {
+      setBalancePaymentSaving(false)
+    }
+  }
   return (
     <main className="page-main tracking-page">
       <SectionTitle
@@ -174,6 +286,95 @@ export function TrackingPage({
               <strong>₱{trackedOrder.total.toLocaleString()}</strong>
             </div>
           </div>
+          {balanceDue && (
+            <section className="balance-payment-panel">
+              <div>
+                <span>Remaining balance</span>
+                <strong>₱{remainingBalance.toLocaleString()}</strong>
+                <small>
+                  Pay the original order total less the downpayment verified by staff.
+                </small>
+              </div>
+              {balanceQrUrl ? (
+                <img
+                  src={balanceQrUrl}
+                  alt={`${trackedOrder.paymentMethod} balance payment QR code`}
+                />
+              ) : (
+                <p>
+                  {paymentSettingsError ||
+                    `${trackedOrder.paymentMethod} payment instructions are unavailable.`}
+                </p>
+              )}
+              <label>
+                Upload balance payment receipt (JPG or PNG, up to 2 MB)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    if (!["image/jpeg", "image/png"].includes(file.type)) {
+                      setBalancePaymentProofData("")
+                      setBalancePaymentProofName("")
+                      setBalancePaymentError("Payment proof must be a JPG or PNG image.")
+                      event.target.value = ""
+                      return
+                    }
+                    if (file.size > 2 * 1024 * 1024) {
+                      setBalancePaymentProofData("")
+                      setBalancePaymentProofName("")
+                      setBalancePaymentError("Payment proof must be 2 MB or smaller.")
+                      event.target.value = ""
+                      return
+                    }
+                    const reader = new FileReader()
+                    reader.onload = () => {
+                      setBalancePaymentProofData(String(reader.result))
+                      setBalancePaymentProofName(file.name)
+                      setBalancePaymentError("")
+                    }
+                    reader.onerror = () => {
+                      setBalancePaymentProofData("")
+                      setBalancePaymentProofName("")
+                      setBalancePaymentError(
+                        "Payment proof could not be read. Please choose another image.",
+                      )
+                    }
+                    reader.readAsDataURL(file)
+                  }}
+                />
+              </label>
+              {balancePaymentProofData && (
+                <div className="payment-proof-preview">
+                  <img src={balancePaymentProofData} alt="Balance payment receipt preview" />
+                  <span>{balancePaymentProofName}</span>
+                </div>
+              )}
+              {balancePaymentError && (
+                <p className="auth-error" role="alert">{balancePaymentError}</p>
+              )}
+              <Button
+                disabled={!balancePaymentProofData || balancePaymentSaving}
+                onClick={() => void submitBalancePayment()}
+              >
+                {balancePaymentSaving ? "Submitting…" : "Submit balance payment"}
+              </Button>
+            </section>
+          )}
+          {balanceProofPending && (
+            <p className="balance-payment-pending" role="status">
+              Your balance payment receipt was submitted and is awaiting staff verification.
+            </p>
+          )}
+          {trackedOrder && (
+            <OrderConversation
+              order={trackedOrder}
+              viewerRole="CUSTOMER"
+              guestToken={trackedGuestToken}
+              onOrderUpdate={updateTrackedOrder}
+            />
+          )}
           {eligible && (
             <Button
               className="cancel-order-button"

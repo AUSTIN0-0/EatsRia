@@ -7,6 +7,8 @@ import { Button, Icon } from "../../components/ui"
 
 import type { AdminCtx } from "../useAdminDashboard"
 
+const AUDIT_PAGE_SIZE = 5
+
 export function SettingsSection({ d }: { d: AdminCtx }) {
   const {
     adminSettings,
@@ -34,6 +36,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     password: "",
   })
   const [statusUpdatingUserId, setStatusUpdatingUserId] = useState<string | null>(null)
+  const [auditPage, setAuditPage] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<(typeof staffAccounts)[number] | null>(null)
   const [adminPassword, setAdminPassword] = useState("")
   const [deleteError, setDeleteError] = useState("")
@@ -61,6 +64,13 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     const text = `${record.fullName || ""} ${record.email || ""} ${record.targetEmail || ""} ${record.event || ""}`.toLowerCase()
     return matchesEvent && text.includes(auditSearch.trim().toLowerCase())
   })
+  const auditPageCount = Math.ceil(filteredAuditRecords.length / AUDIT_PAGE_SIZE)
+  const currentAuditPage = Math.min(auditPage, Math.max(0, auditPageCount - 1))
+  const auditStartIndex = currentAuditPage * AUDIT_PAGE_SIZE
+  const visibleAuditRecords = filteredAuditRecords.slice(
+    auditStartIndex,
+    auditStartIndex + AUDIT_PAGE_SIZE,
+  )
   const paymentQrMethods = [
     { key: "gcash", label: "GCash" },
     { key: "metrobank", label: "Metrobank" },
@@ -283,10 +293,19 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
         <div className="audit-trail-filters">
           <input
             value={auditSearch}
-            onChange={(event) => setAuditSearch(event.target.value)}
+            onChange={(event) => {
+              setAuditSearch(event.target.value)
+              setAuditPage(0)
+            }}
             placeholder="Search staff or account"
           />
-          <select value={auditEvent} onChange={(event) => setAuditEvent(event.target.value)}>
+          <select
+            value={auditEvent}
+            onChange={(event) => {
+              setAuditEvent(event.target.value)
+              setAuditPage(0)
+            }}
+          >
             <option value="ALL">All events</option>
             <option value="LOGIN">Login and logout</option>
             <option value="STAFF_ACCOUNT">Staff account changes</option>
@@ -297,7 +316,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
           <p className="admin-empty-copy">No login or staff account events have been recorded.</p>
         )}
         <div className="admin-audit-list">
-          {filteredAuditRecords.map((record, index) => {
+          {visibleAuditRecords.map((record, index) => {
             const targetStaff = staffAccounts.find((staff) =>
               record.targetUserId
                 ? staff.userId === record.targetUserId
@@ -318,7 +337,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
                         : "DISABLED"
                       : undefined)
             return (
-            <article key={`${record.timestamp}-${index}`}>
+            <article key={`${record.timestamp}-${auditStartIndex + index}`}>
               <div>
                 <strong>
                   {record.event === "LOGIN"
@@ -351,6 +370,36 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
             </article>
           )})}
         </div>
+        {auditPageCount > 1 && (
+          <nav className="audit-trail-pagination" aria-label="Audit trail pages">
+            <span aria-live="polite">
+              Showing {auditStartIndex + 1}–
+              {Math.min(auditStartIndex + AUDIT_PAGE_SIZE, filteredAuditRecords.length)} of{" "}
+              {filteredAuditRecords.length}
+            </span>
+            <div>
+              <Button
+                variant="ghost"
+                className="audit-page-button"
+                disabled={currentAuditPage === 0}
+                onClick={() => setAuditPage(currentAuditPage - 1)}
+              >
+                Previous
+              </Button>
+              <span>
+                Page {currentAuditPage + 1} of {auditPageCount}
+              </span>
+              <Button
+                variant="ghost"
+                className="audit-page-button"
+                disabled={currentAuditPage >= auditPageCount - 1}
+                onClick={() => setAuditPage(currentAuditPage + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </nav>
+        )}
       </fieldset>
       <fieldset className="admin-photo-settings">
         <legend>Photos & Branding</legend>

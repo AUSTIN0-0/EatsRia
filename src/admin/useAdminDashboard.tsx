@@ -586,7 +586,10 @@ export function useAdminDashboard({
     }))
   const filteredOrders = orders.filter(
     (order) =>
-      (orderFilter === "ALL" || order.status === orderFilter) &&
+      (orderFilter === "ALL" ||
+        (orderFilter === "REFUND_REQUESTED"
+          ? order.refundRequest?.status === "PENDING"
+          : order.status === orderFilter)) &&
       `${order.id} ${order.customerName} ${order.items.map((item) => item.name).join(" ")}`
         .toLowerCase()
         .includes(orderSearch.toLowerCase()),
@@ -672,7 +675,11 @@ export function useAdminDashboard({
       )
       setOrders((current) => current.map((entry) => (entry.id === order.id ? result.order : entry)))
       setOrderDraft(result.order)
-      setAdminNotice(`Order ${order.id} confirmed after admin approval.`)
+      setAdminNotice(
+        order.paymentMethod === "COD/COP"
+          ? `Order ${order.id} approved.`
+          : `Payment verified for order ${order.id}.`,
+      )
       setVerifiedDepositInput("")
     } catch (error) {
       setAdminOrderError(error instanceof Error ? error.message : "Admin confirmation failed.")

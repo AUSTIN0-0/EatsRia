@@ -1032,6 +1032,143 @@ Align the customization panel’s bottom edge with the end of the Reviews card.
 - Browser measurements confirmed the desktop customization panel and Reviews card share the same bottom edge; mobile remains stacked without horizontal overflow.
 - No production deployment or database migration was attempted.
 
+## Session 51 — 2027-01-01
+
+### Main Objective
+
+Add an email-style subject and preserve sent/reply history for order communication.
+
+### Changes
+
+- Added one immutable subject per order conversation. The first subject-bearing message establishes it, and subsequent replies retain the shared thread subject.
+- Continued using the existing KV order activity history; each entry displays sender identity/role and timestamp. Older messages without a subject remain visible; the next subject-bearing message initializes their thread subject.
+- Added frontend subject entry and server validation/response support. No database schema change or migration is needed.
+- With explicit user approval, deployed the updated `make-server-ace761ff` source to the connected test project as v40. Updated project context, current state, and next-session handoff. The matching static frontend has not been published.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk-size warning remains.
+- `git diff --check`: passed.
+- TypeScript syntax parsing passed for changed Edge Function files; Supabase reports v40 active, `/health` returned 200, and an unauthenticated message-route probe returned 401 as expected. Deno typecheck and authenticated browser/API tests were not run. Publish the matching frontend, then test customer, guest, and Staff/Admin replies.
+
+## Session 50 — 2026-12-31
+
+### Main Objective
+
+Resolve the order-workflow endpoint 404 by deploying the matching Edge Function.
+
+### Changes
+
+- Confirmed the connected function was v38 and local source registered the missing KV order-workflow routes.
+- After explicit user approval, deployed the current `make-server-ace761ff` Edge Function source to project `pvdkydzahahzqtdlpvoc`; v39 is now active. This deployed the function only; no database migrations or static-site deployment were performed.
+- Updated project context, current state, and next-session handoff. The CLI labels the connected project `production`; the user reconfirmed it as isolated testing for this deployment.
+
+### Verification
+
+- Supabase function list reports `make-server-ace761ff` active at v39.
+- Read-only `/health` request returned HTTP 200.
+- Read-only unauthenticated Admin message-route probe returned HTTP 401 `Authentication required.`, confirming the route is registered.
+- Authenticated Staff/customer order-workflow testing and the matching static frontend release remain unverified. Deno was unavailable locally; the CLI warned Docker was not running but deployment succeeded.
+
+## Session 49 — 2026-12-31
+
+### Main Objective
+
+Make the order message input easier for Staff and customers to find.
+
+### Changes
+
+- Grouped the message fields and send action in a tinted, high-contrast composer panel with a clear role-specific heading.
+- Increased the message textarea size and strengthened its border/focus state; kept the courier link input compact.
+- Updated current-state and next-session documentation. No backend, data, or deployment changes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk-size warning remains.
+- `git diff --check`: passed.
+- Browser appearance was not verified.
+
+## Session 48 — 2026-12-31
+
+### Main Objective
+
+Optimize the order-details UI with a standard responsive container size.
+
+### Changes
+
+- Centered the selected Staff/Admin order-details panel and capped its width at 1,120 px while keeping it fluid on smaller screens.
+- Updated current-state and next-session documentation. No backend, data, or deployment changes.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk-size warning remains.
+- `git diff --check`: passed.
+- Browser sizing was not verified.
+
+## Session 47 — 2026-12-31
+
+### Main Objective
+
+Implement the requested Staff order verification, customer communication, balance-payment, receipt-viewing, and Admin-controlled refund workflow.
+
+### Changes
+
+- Added KV order activity and two-way messaging for signed-in customers and guest orders authorized by their existing tracking token. Staff/Admin can include validated HTTPS courier links; customer-submitted courier links are rejected.
+- Added visible order-stage controls and server-side transition validation for preparing, ready, out-for-delivery, and completion notifications. Online orders cannot be dispatched or completed before full payment verification.
+- Added a customer tracking balance-payment screen using the original payment method, exact server-calculated remainder, and private receipt proof upload; Staff/Admin can verify the balance.
+- Added server-derived refund requests, Admin approval/rejection, and Staff-only request/sent actions. Direct generic payment edits cannot mark payments verified or refunded.
+- Staff order details display downpayment and balance receipts automatically through five-minute signed URLs; Staff order details and generic order mutations protect customer-provided details and notes.
+- Bounded order activity to 100 entries and omitted message histories from general order-list/tracking payloads; dedicated thread routes supply messages.
+- Updated project context, current status, and next-session handoff. Existing audit-panel and QR changes were preserved.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk-size warning remains.
+- `git diff --check`: passed.
+- TypeScript syntax parsing passed for the changed Edge Function files. This does not replace Deno typechecking.
+- Deno CLI and an automated frontend test script were unavailable. No authenticated browser test, database migration, Supabase deployment, or Netlify deployment was performed.
+- Relational-mode workflow parity remains unimplemented; the connected project is KV-backed.
+
+## Session 46 — 2026-12-31
+
+### Main Objective
+
+Show fewer audit records in the Admin panel.
+
+### Changes
+
+- The Staff Login Audit Trail now paginates the filtered records in pages of five, with Previous/Next controls to preserve access to older records.
+- Changing the search or event filter resets pagination to the first page.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+
+## Session 45 — 2026-12-31
+
+### Main Objective
+
+Fix the reported Admin payment QR upload failure.
+
+### Changes
+
+- Confirmed Netlify serves the QR uploader bundle and the connected Edge Function is active at v38.
+- Confirmed the QR upload failure's missing prerequisite: the `payment-qr-codes` Storage bucket was absent and migration `20261231000000` was pending.
+- The user reconfirmed the connected project as the intended test target and approved the targeted fix. Applied only `20261231000000_create_payment_qr_bucket.sql` using `supabase db query`, then recorded that migration as applied. No bulk migration push or relational-mode change was performed.
+
+### Verification
+
+- Read-only database query verified the bucket exists with public reads, a 2 MB file limit, and JPG/PNG/WebP MIME restrictions.
+- Supabase migration history reports `20261231000000` applied.
+- Netlify homepage and its JavaScript bundle return HTTP 200; the bundle contains the QR uploader.
+- Authenticated Admin upload/removal and customer QR rendering remain unverified; test these in the browser with an Admin account.
+
 ## Session 44 — 2026-12-31
 
 ### Main Objective

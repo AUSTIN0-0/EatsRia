@@ -1,10 +1,10 @@
 # EATS Ria Current State
 
-Last verified: 2026-12-31
+Last verified: 2027-01-01
 
 ## Current Development Phase
 
-KV GUEST CHECKOUT IMPLEMENTED — Backend routes, additive KV metadata migrations, and token-protected tracking are deployed to the connected Supabase project. Synthetic checkout/tracking/retry/policy tests passed and the synthetic order was removed. The user confirmed the project is isolated testing, although the Supabase CLI labels its environment `production`; no static frontend deployment was made and the test frontend flag must be set to enable guest checkout UI.
+KV GUEST CHECKOUT IMPLEMENTED; ORDER WORKFLOW WITH SHARED SUBJECTS DEPLOYED IN EDGE FUNCTION V40 — Guest-order routes and token-protected tracking are deployed to the connected Supabase project. Synthetic checkout/tracking/retry/policy tests passed and the synthetic order was removed. The payment QR bucket migration is applied, and Edge Function v40 is active. The connected project is user-confirmed isolated testing, although the Supabase CLI labels its environment `production`; reconfirm the target before future hosted writes. Guest checkout UI still requires the test frontend flag; the matching static frontend with subject controls has not been published.
 
 ## Latest Completed Features
 
@@ -27,6 +27,14 @@ KV GUEST CHECKOUT IMPLEMENTED — Backend routes, additive KV metadata migration
 - VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed. Local browser verification showed COD for Pateros and hid it after changing city to Taguig; checkout displayed each online method’s QR container and the no-image state.
 - VERIFIED: The connected database has `kv_store_ace761ff` and no relational `orders` table. Applied and recorded only the new KV guest-order migrations `20261231000200` and `20261231000300`; did not run `db push` or enable relational mode.
 - VERIFIED: Guest checkout backend deployed to Edge Function v38; `/health` returned HTTP 200 and `/guest/orders` returned HTTP 503 before the explicit test-only backend flag was enabled.
+- VERIFIED: Applied and recorded only migration `20261231000000_create_payment_qr_bucket.sql` to the user-confirmed test project after explicit confirmation. The `payment-qr-codes` bucket is public-read, capped at 2 MB, and restricted to JPG/PNG/WebP. Netlify homepage and its JavaScript bundle return HTTP 200; the bundle includes the QR uploader.
+- VERIFIED: Admin Staff Login Audit Trail displays a maximum of five filtered records per page, with Previous/Next navigation for older records. Search and event-filter changes return to the first page.
+- SOURCE UPDATED: Added KV-only Staff/Admin order progression and customer-facing status messages, two-way messaging for signed-in and token-authorized guest orders, HTTPS courier links, remaining-balance proof submission/verification, and Staff-requested/Admin-approved refunds. Staff order details now show private payment receipts automatically using short-lived signed URLs and keep customer-submitted details read-only.
+- SOURCE UPDATED: Server routes enforce the order transition sequence, prevent unverified online orders from dispatch/completion, protect verified/refunded payment states from generic edits, and restrict refund request/approval/payout actions to their intended roles.
+- SOURCE UPDATED: Centered the Staff/Admin order-details panel in a responsive container capped at 1,120 px; it remains fluid on smaller screens. Typecheck, build, and diff checks pass; browser sizing was not verified.
+- SOURCE UPDATED: Made the order-message composer more prominent with a tinted, bordered panel, larger high-contrast textarea, clear role-specific heading, and visible send button. Typecheck, build, and diff checks pass; browser appearance was not verified.
+- VERIFIED: With explicit user approval, deployed the current `make-server-ace761ff` source as v40 to the connected test project. `/health` returned HTTP 200, and a read-only unauthenticated Admin order-message route probe returned HTTP 401 `Authentication required.`, confirming the route is registered. No database migrations were run; authenticated order workflow behavior remains untested.
+- VERIFIED: Added and deployed support for one shared email-style subject per order conversation. The first subject-bearing message sets the thread subject; later replies retain it, while the existing sender/timestamp history continues to display. Older subjectless threads remain visible and can set a subject on the next send. No migration is needed; the frontend subject controls remain local and are not published.
 - VERIFIED: With `EATS_RIA_ENABLE_GUEST_ORDERS=true`, a synthetic Pateros COD order returned HTTP 201, token-protected tracking returned HTTP 200, same-request retry returned the same order with HTTP 200, invalid tracking tokens returned 401/404, and non-Pateros COD returned HTTP 400. Deleted both synthetic order and guest access row afterward.
 - VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after frontend tracking changes. Existing >500 kB Vite chunk warning remains.
 - COMPLETED: Separate Staff profile identity and Staff Account Settings UI.
@@ -47,7 +55,7 @@ KV GUEST CHECKOUT IMPLEMENTED — Backend routes, additive KV metadata migration
 - SOURCE UPDATED: Removed the customer bot's broad cake/menu fallback that repeated the birthday FAQ for unrelated questions; unmatched public questions now reach Gemini after opt-in. The Gemini prompt requests a direct answer of at most two concise sentences without repeating the question.
 - SOURCE UPDATED: Moved the Gemini enable/disable control into the message composer beside the input; replaced the always-visible privacy disclosure with a question-mark control that opens a disclosure popover and automatically appears when Gemini is enabled.
 - VERIFIED: The question-mark disclosure refinement passes `npm run typecheck`, `npm run build`, and `git diff --check`; existing large-chunk warning remains.
-- CURRENT PRODUCTION: `make-server-ace761ff` is active at version 35; production `GEMINI_API_KEY` remains configured, and the Admin Gemini request was previously confirmed by the user.
+- VERIFIED (Session 30): the Admin Gemini request was confirmed by the user when the function was at v35. The function was subsequently redeployed as v39; this deployment did not change function secrets.
 - SOURCE UPDATED: Checkout delivery now uses the signup address fields and shared city/barangay dropdown data. City changes reset barangay, saved default-address fields are prefilled, and the existing address string sent to order APIs is retained.
 - VERIFIED: Checkout form browser check showed the city select, initially disabled barangay select, barangay choices after city selection, and barangay reset when switching cities. `npm run typecheck`, `npm run build`, and `git diff --check` passed; existing Vite chunk-size warning remains.
 - SOURCE UPDATED: Widened the checkout modal and made the delivery address fieldset fill the available content width. Added a live formatted-address preview below the fields in house number, building name, street, barangay, city order.
@@ -91,16 +99,16 @@ KV GUEST CHECKOUT IMPLEMENTED — Backend routes, additive KV metadata migration
 
 ## Currently Being Developed
 
-The static frontend changes remain local. The connected production Edge Function is deployed at version 35. The public `product-media` and private `order-reference-images` buckets are present. Production uses KV; the relational schema is absent, so the relational product-media metadata migration and unrelated historical migrations were not applied. The new payment QR bucket migration is also unapplied.
+The connected Edge Function `make-server-ace761ff` is active at version 40. The current Netlify bundle includes the payment QR uploader. The public `product-media` and `payment-qr-codes` and private `order-reference-images` buckets are present. The project uses KV; relational mode remains disabled, and unrelated pending historical migrations were not applied. The subject-thread backend is deployed; the matching frontend subject controls are not published.
 
 ## Incomplete or Unverified Features
 
 - NEEDS VERIFICATION: authenticated production `/health`, `/auth/me`, and protected route behavior. An unauthenticated `/health` probe received HTTP 401 because the deployed function has JWT verification enabled.
 - NEEDS VERIFICATION: live staff audit and staff login/logout deduplication behavior.
-- VERIFIED: Production `kv_store_ace761ff` and `payment-proofs` exist; relational tables do not. Only migrations `20261230000000` (product-media bucket) and `20261230000200` (private reference-image bucket; relational column ALTERs are guarded) were applied/recorded. The other historical migrations remain absent from remote migration history and were deliberately not pushed.
+- VERIFIED: `kv_store_ace761ff`, `payment-proofs`, `product-media`, `payment-qr-codes`, and `order-reference-images` exist; relational tables do not. Migrations `20261230000000`, `20261230000200`, `20261231000000`, `20261231000200`, and `20261231000300` are applied/recorded. Other historical migrations remain absent from remote history and were deliberately not pushed.
 - NEEDS VERIFICATION: compare the zero aggregates reported by Gemini with the Analytics dashboard's selected date range and visible totals. Further free-tier quota remains subject to Google's limits. Gemini Free data-use terms apply to the real aggregate metrics the owner approved sending.
 - VERIFIED: customer-chat Edge Function deployed to production in version 34. A no-customer-session request returned 401, and a request exceeding the 16 KiB limit returned 413.
-- NEEDS FRONTEND RELEASE: the static frontend has not been published; the local Vite server returns HTTP 200 and serves the source fallback refinement.
+- NEEDS FRONTEND RELEASE: the complete latest static frontend has not been confirmed; Netlify currently serves the QR uploader and compact payment-choice UI.
 - NEEDS FRONTEND RELEASE/TEST: customer-only widget visibility and the question-mark Gemini disclosure are in local frontend source; a static-site production deployment was not attempted. The local Vite server returns HTTP 200.
 - NEEDS LIVE CUSTOMER TEST: verify a signed-in CUSTOMER can get a public answer after opt-in, private/order-specific content is blocked from Gemini, and the per-account limit returns 429. Guest/staff/admin rejection is enforced in source; only unauthenticated rejection was probed live.
 - NEEDS LIVE CUSTOMER TEST: submit a review from a completed purchase and confirm it appears on the public product review page; no customer credentials/order were available for this live check.
@@ -113,8 +121,10 @@ The static frontend changes remain local. The connected production Edge Function
 - NEEDS VERIFICATION: deployed KV confirmation route.
 - NEEDS VERIFICATION: product/category persistence for Staff.
 - NEEDS VERIFICATION: live payment verification by Staff.
-- NEEDS LIVE TEST/DEPLOY: Payment QR uploads and checkout rendering require applying `20261231000000_create_payment_qr_bucket.sql` and deploying the matching Edge Function/frontend. No deployment or authenticated upload was attempted.
-- NEEDS LIVE TEST/DEPLOY: COD Pateros delivery support is source-only; production still runs Edge Function v35, which rejects COD/COP. Verify against an approved isolated backend before any deployment.
+- NEEDS DENO CHECK: order-workflow Edge Function routes. Deno is unavailable locally; deployment succeeded, but this is not a Deno typecheck.
+- NEEDS LIVE TEST/RELEASE: order workflow, including Staff payment/balance verification, customer/guest messaging, shared-subject replies, courier links, refund approval separation, and private receipt display. Edge Function v40 is deployed; publish the matching frontend, then test authenticated flows.
+- NEEDS LIVE TEST: Sign in as an Admin to upload/remove a payment QR, confirm its path persists in KV business settings, and verify customers see the selected method's QR in checkout. The bucket, Edge Function v39, and Netlify uploader are present; authenticated upload/render has not been tested.
+- NEEDS LIVE TEST: Regular customer Pateros COD order submission remains unverified. Synthetic guest checkout confirmed backend Pateros COD acceptance and non-Pateros rejection in Session 44.
 - NEEDS VERIFICATION: Staff browser use of category filtering, product editing, and save/remove actions.
 - NEEDS LIVE TEST: Verify Staff/Admin product-media uploads and customer image/video rendering; the public bucket and Edge Function routes are deployed, while optional relational metadata is not installed because production uses KV.
 - NEEDS LIVE TEST: With approved customer/guest and Staff accounts, verify reference-image upload, replacement/removal, cart/order persistence, invalid/oversized file rejection, ownership checks, and Staff/Admin signed-image access. The unauthenticated upload request now reaches the deployed route and returns 401 as expected.
@@ -134,6 +144,8 @@ The static frontend changes remain local. The connected production Edge Function
 - `npm run build`: COMPLETED/PASSES.
 - Latest customer-chat source: `npm run typecheck` and `npm run build` passed; existing >500 kB chunk warning remains.
 - Latest reference-image source: `npm run typecheck`, `npm run build`, and `git diff --check` passed; existing >500 kB chunk warning remains. Supabase deployed the Edge Function bundle; Deno CLI is unavailable locally.
+- Latest order-workflow source: `npm run typecheck`, `npm run build`, and `git diff --check` passed; TypeScript syntax parsing passed for the changed Edge Function files. Deno typechecking, automated behavior tests, and authenticated browser tests were not run.
+- Latest email-style thread source: `npm run typecheck`, `npm run build`, and `git diff --check` passed; TypeScript syntax parsing passed for changed Edge Function files. Edge Function v40 is deployed; the existing >500 kB Vite chunk warning remains. Deno typechecking and authenticated browser testing were not performed. The frontend subject controls are not published.
 - Edge Function Deno validation: not run locally; Deno CLI is unavailable.
 - Vite bundle warning: NEEDS IMPROVEMENT (bundle exceeds 500 kB threshold).
 - Automated application test suite: PENDING; repository scripts are mainly isolated relational backend tests.
@@ -143,7 +155,8 @@ The static frontend changes remain local. The connected production Edge Function
 - Frontend build: VERIFIED.
 - KV Edge Function source: VERIFIED.
 - Relational Edge Function source: VERIFIED behind guarded runtime configuration.
-- Live Supabase deployment: VERIFIED — `make-server-ace761ff` active at version 35 in production as of 2026-12-30.
+- Live Supabase deployment: VERIFIED — `make-server-ace761ff` active at version 39 in the connected project. CLI labels the project `production`; the user explicitly approved this deployment as isolated testing.
+- Order workflow deployment: v40 routes and subject support are deployed; `/health` returned 200 and a read-only unauthenticated message-route probe returned 401 as expected. No database migration was applied. The matching frontend subject controls still need release.
 - Reference-image endpoint responds from the production function; a request using only the public anon token returned 401 `Authentication required.`, confirming route reachability without a signed-in customer session.
 - Product-media public and order-reference-images private buckets verified in production. Payment-proofs bucket remains private.
 - Static frontend hosting deployment was not attempted; local app must reload/retry and the frontend release remains outstanding.
@@ -191,3 +204,4 @@ The connected production database has the KV table but no relational `products`,
 3. Test an online-payment guest order with synthetic payment proof and verify the Staff/Admin private proof-view path.
 4. Exercise durable guest checkout rate limiting and clarify expired guest tracking behavior.
 5. Continue browser smoke tests for storefront, admin, staff, and mobile layouts.
+6. Before deploying the new KV order-workflow code, reconfirm the connected project and obtain explicit deployment approval. Run Deno validation and an authenticated test covering customer/guest, Staff, and Admin permissions and payment/refund transitions.

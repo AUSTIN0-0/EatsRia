@@ -428,6 +428,7 @@ export function registerKvGuestOrderRoutes(
       return c.json({ error: "Guest order tracking is temporarily unavailable." }, 503);
     }
     if (!result.data) return c.json({ error: "Order not found." }, 404);
-    return c.json({ order: result.data });
+    const { messages: _messages, ...order } = result.data;
+    return c.json({ order });
   });
 }

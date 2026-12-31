@@ -1,12 +1,55 @@
 # EATS Ria Next-Session Handoff
 
+## Latest Session — 2027-01-01 (Session 51)
+
+- Added an email-style subject shared by the entire order conversation. The first subject-bearing message sets it; subsequent replies retain the same subject.
+- Kept the existing persisted, chronological sent/reply history, with sender role and timestamp visible. Older subjectless histories remain readable and can set a subject on the next send.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk-size warning remains. No database migration is needed.
+- Deployed the updated Edge Function as v40 with explicit user approval. `/health` returned 200 and a read-only unauthenticated order-message probe returned the expected 401. The matching frontend subject controls remain local; publish the static frontend and then test authenticated customer/guest and Staff/Admin replies. Deno and authenticated end-to-end tests are still pending.
+
+## Latest Session — 2026-12-31 (Session 50)
+
+- With explicit user approval, deployed the current `make-server-ace761ff` source to the connected, user-confirmed isolated testing project as Edge Function v39. Supabase CLI labels the project `production`; reconfirm before future hosted writes.
+- Verified function v39 is active, `/health` returns HTTP 200, and a read-only unauthenticated Admin order-message route probe returns HTTP 401 `Authentication required.` (the route is present). No database migrations were run.
+- Authenticated order messaging/payment/refund flows and the matching static frontend release still need verification. Deno is unavailable locally; the CLI emitted a Docker-not-running warning but deployed successfully.
+
+## Latest Session — 2026-12-31 (Session 49)
+
+- Made the order-message composer easier to locate with a highlighted container, larger high-contrast textarea, role-specific heading, and prominent Send message button.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. The existing Vite chunk-size warning remains; browser appearance was not verified.
+
+## Latest Session — 2026-12-31 (Session 48)
+
+- Standardized the Staff/Admin order-details panel to a centered, responsive container with a 1,120 px maximum width.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. The existing Vite chunk-size warning remains; browser sizing was not verified.
+
+## Latest Session — 2026-12-31 (Session 47)
+
+- Implemented the KV-source Staff order workflow: status progression and customer-visible activity, two-way messaging for signed-in and token-authorized guest orders, HTTPS courier links, remaining-balance receipt upload/verification, Admin-approved refunds, and Staff-only refund request/sent actions.
+- Staff order details now show private payment receipts automatically with short-lived signed URLs; Staff cannot edit customer details or notes. Server-side status and payment guards protect the workflow.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. A TypeScript syntax parse passed for the changed Edge Function files; this is not a Deno typecheck. The existing Vite chunk-size warning remains.
+- No migration, Supabase deployment, Netlify deployment, or authenticated live test was performed. Deno CLI and an automated app test script are unavailable.
+- Next: validate the Edge Function with Deno, reconfirm/obtain approval for the connected testing project before deployment, then exercise payment, balance, messaging, status, receipt, and refund paths using customer/guest, Staff, and Admin test accounts. Relational mode has no workflow parity.
+
+## Latest Session — 2026-12-31 (Session 46)
+
+- Limited the Admin Staff Login Audit Trail to five visible records at a time. Added Previous/Next pagination so older records remain accessible; changing search or event filters resets to page one.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. The existing Vite chunk-size warning remains.
+
+## Latest Session — 2026-12-31 (Session 45)
+
+- Fixed the QR uploader's missing-backend-prerequisite issue: after the user reconfirmed the connected project as the intended test target, applied only `20261231000000_create_payment_qr_bucket.sql` and recorded that migration. No other pending migrations were run and relational mode remains disabled.
+- Verified `payment-qr-codes` exists with public reads, a 2 MB limit, and JPG/PNG/WebP MIME restrictions. The connected Edge Function is active at v38; Netlify homepage and JavaScript bundle return HTTP 200 and the bundle contains the QR uploader.
+- The upload itself and customer rendering still need an authenticated Admin/browser test; use the Admin Settings QR controls and inspect the exact API error if it still fails.
+- Important target warning: Supabase CLI labels this project `production`; reconfirm before any future hosted write.
+
 ## Latest Session — 2026-12-31 (Session 44)
 
 - Added a KV guest-order API with server-side validation/pricing, regular-only guest policy, Pateros-only COD enforcement, hashed guest-token tracking, atomic KV+access-index persistence, idempotency, and durable rate limiting.
 - Added only targeted KV guest-order migrations `20261231000200` and `20261231000300`; deployed the function as version 38. No relational mode/migrations or static frontend deployment.
 - Synthetic Pateros COD checkout, tracking, same-request retry, missing/wrong-token rejection, and non-Pateros COD rejection passed. Removed the synthetic order/access record. Health returned 200.
 - Frontend tracking now looks up a guest order with its session-stored token. Run the local frontend with `VITE_EATS_RIA_GUEST_CHECKOUT_TESTING=true` for a guest checkout UI test.
-- Important target warning: the user confirmed the connected project is isolated testing, but Supabase CLI reports the project's environment as `production`. Reconfirm that target before future remote writes.
+- Important target warning: the user confirmed the connected project is isolated testing, but Supabase CLI reports the project's environment as `production`. Session 45 reconfirmed the target for one QR-only migration; reconfirm before future remote writes.
 - `npm run typecheck`, `npm run build`, and `git diff --check` pass; existing chunk-size warning remains.
 - Next: verify online-payment proof flow and Staff/Admin proof viewing, test rate-limit threshold, browser-verify guest submit/tracking locally. Do not deploy the static frontend without approval.
 

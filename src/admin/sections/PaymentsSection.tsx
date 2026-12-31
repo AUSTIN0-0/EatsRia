@@ -5,7 +5,14 @@ import { Button } from "../../components/ui"
 import type { AdminCtx } from "../useAdminDashboard"
 
 export function PaymentsSection({ d }: { d: AdminCtx }) {
-  const { isAwaitingApproval, orders, persistOrderState, updatingOrderId, viewPaymentReceipt } = d
+  const {
+    isAwaitingApproval,
+    orders,
+    persistOrderState,
+    updatingOrderId,
+    viewPaymentReceipt,
+    workspaceRole,
+  } = d
 
   return (
     <section className="admin-panel payment-management">
@@ -38,32 +45,33 @@ export function PaymentsSection({ d }: { d: AdminCtx }) {
               <small>No payment receipt uploaded.</small>
             )}
           </div>
-          <select
-            value={order.paymentStatus}
-            disabled={Boolean(updatingOrderId) || isAwaitingApproval(order)}
-            onChange={(event) => {
-              const paymentStatus = event.target.value as PaymentStatus
-              void persistOrderState(
-                order,
-                { paymentStatus },
-                `Order ${order.id} payment status updated to ${paymentStatus}.`,
-              )
-            }}
-          >
-            {(
-              [
-                "PENDING",
-                "FOR VERIFICATION",
-                "DOWNPAYMENT VERIFIED",
-                "PAID",
-                "FAILED",
-                "REFUNDED",
-                "COD/COP",
-              ] as PaymentStatus[]
-            ).map((status) => (
-              <option key={status}>{status}</option>
-            ))}
-          </select>
+          {workspaceRole === "STAFF" ||
+          ["DOWNPAYMENT VERIFIED", "PAID", "REFUNDED", "COD/COP"].includes(order.paymentStatus) ? (
+            <strong>{order.paymentStatus}</strong>
+          ) : (
+            <select
+              value={order.paymentStatus}
+              disabled={Boolean(updatingOrderId) || isAwaitingApproval(order)}
+              onChange={(event) => {
+                const paymentStatus = event.target.value as PaymentStatus
+                void persistOrderState(
+                  order,
+                  { paymentStatus },
+                  `Order ${order.id} payment status updated to ${paymentStatus}.`,
+                )
+              }}
+            >
+              {(
+                [
+                  "PENDING",
+                  "FOR VERIFICATION",
+                  "FAILED",
+                ] as PaymentStatus[]
+              ).map((status) => (
+                <option key={status}>{status}</option>
+              ))}
+            </select>
+          )}
         </article>
       ))}
     </section>

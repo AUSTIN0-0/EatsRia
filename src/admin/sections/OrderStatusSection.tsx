@@ -60,6 +60,7 @@ export function OrderStatusSection({ d }: { d: AdminCtx }) {
                     "ORDER CONFIRMED",
                     "PREPARING",
                     "READY FOR PICKUP / DELIVERY",
+                    "OUT FOR DELIVERY",
                     "COMPLETED",
                     "CANCELLED",
                   ] as OrderStatus[]
