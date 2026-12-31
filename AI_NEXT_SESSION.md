@@ -5,7 +5,8 @@
 - Added an email-style subject shared by the entire order conversation. The first subject-bearing message sets it; subsequent replies retain the same subject.
 - Kept the existing persisted, chronological sent/reply history, with sender role and timestamp visible. Older subjectless histories remain readable and can set a subject on the next send.
 - `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk-size warning remains. No database migration is needed.
-- Deployed the updated Edge Function as v40 with explicit user approval. `/health` returned 200 and a read-only unauthenticated order-message probe returned the expected 401. The matching frontend subject controls remain local; publish the static frontend and then test authenticated customer/guest and Staff/Admin replies. Deno and authenticated end-to-end tests are still pending.
+- Deployed the updated Edge Function as v40 with explicit user approval. `/health` returned 200 and a read-only unauthenticated order-message probe returned the expected 401.
+- Committed as `84ea6f6` and pushed `agents/audit-review-and-checklist-updates`; the worktree is clean and the branch is synced. Netlify deployment was not verified. Confirm the static frontend is published, then test authenticated customer/guest and Staff/Admin replies. Deno and authenticated end-to-end tests are still pending.
 
 ## Latest Session — 2026-12-31 (Session 50)
 

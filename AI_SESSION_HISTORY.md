@@ -1043,14 +1043,14 @@ Add an email-style subject and preserve sent/reply history for order communicati
 - Added one immutable subject per order conversation. The first subject-bearing message establishes it, and subsequent replies retain the shared thread subject.
 - Continued using the existing KV order activity history; each entry displays sender identity/role and timestamp. Older messages without a subject remain visible; the next subject-bearing message initializes their thread subject.
 - Added frontend subject entry and server validation/response support. No database schema change or migration is needed.
-- With explicit user approval, deployed the updated `make-server-ace761ff` source to the connected test project as v40. Updated project context, current state, and next-session handoff. The matching static frontend has not been published.
+- With explicit user approval, deployed the updated `make-server-ace761ff` source to the connected test project as v40. Committed all approved pending changes as `84ea6f6` and pushed branch `agents/audit-review-and-checklist-updates`. Netlify deployment was not verified.
 
 ### Verification
 
 - `npm run typecheck`: passed.
 - `npm run build`: passed; existing >500 kB chunk-size warning remains.
 - `git diff --check`: passed.
-- TypeScript syntax parsing passed for changed Edge Function files; Supabase reports v40 active, `/health` returned 200, and an unauthenticated message-route probe returned 401 as expected. Deno typecheck and authenticated browser/API tests were not run. Publish the matching frontend, then test customer, guest, and Staff/Admin replies.
+- TypeScript syntax parsing passed for changed Edge Function files; Supabase reports v40 active, `/health` returned 200, and an unauthenticated message-route probe returned 401 as expected. Deno typecheck and authenticated browser/API tests were not run. Confirm Netlify has published the frontend, then test customer, guest, and Staff/Admin replies.
 
 ## Session 50 — 2026-12-31
 

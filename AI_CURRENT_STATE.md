@@ -4,7 +4,7 @@ Last verified: 2027-01-01
 
 ## Current Development Phase
 
-KV GUEST CHECKOUT IMPLEMENTED; ORDER WORKFLOW WITH SHARED SUBJECTS DEPLOYED IN EDGE FUNCTION V40 — Guest-order routes and token-protected tracking are deployed to the connected Supabase project. Synthetic checkout/tracking/retry/policy tests passed and the synthetic order was removed. The payment QR bucket migration is applied, and Edge Function v40 is active. The connected project is user-confirmed isolated testing, although the Supabase CLI labels its environment `production`; reconfirm the target before future hosted writes. Guest checkout UI still requires the test frontend flag; the matching static frontend with subject controls has not been published.
+KV GUEST CHECKOUT IMPLEMENTED; ORDER WORKFLOW WITH SHARED SUBJECTS DEPLOYED IN EDGE FUNCTION V40 — Guest-order routes and token-protected tracking are deployed to the connected Supabase project. Synthetic checkout/tracking/retry/policy tests passed and the synthetic order was removed. The payment QR bucket migration is applied, and Edge Function v40 is active. The connected project is user-confirmed isolated testing, although the Supabase CLI labels its environment `production`; reconfirm the target before future hosted writes. Guest checkout UI still requires the test frontend flag; the matching frontend was pushed to the feature branch, but its Netlify deployment is not verified.
 
 ## Latest Completed Features
 
@@ -34,7 +34,7 @@ KV GUEST CHECKOUT IMPLEMENTED; ORDER WORKFLOW WITH SHARED SUBJECTS DEPLOYED IN E
 - SOURCE UPDATED: Centered the Staff/Admin order-details panel in a responsive container capped at 1,120 px; it remains fluid on smaller screens. Typecheck, build, and diff checks pass; browser sizing was not verified.
 - SOURCE UPDATED: Made the order-message composer more prominent with a tinted, bordered panel, larger high-contrast textarea, clear role-specific heading, and visible send button. Typecheck, build, and diff checks pass; browser appearance was not verified.
 - VERIFIED: With explicit user approval, deployed the current `make-server-ace761ff` source as v40 to the connected test project. `/health` returned HTTP 200, and a read-only unauthenticated Admin order-message route probe returned HTTP 401 `Authentication required.`, confirming the route is registered. No database migrations were run; authenticated order workflow behavior remains untested.
-- VERIFIED: Added and deployed support for one shared email-style subject per order conversation. The first subject-bearing message sets the thread subject; later replies retain it, while the existing sender/timestamp history continues to display. Older subjectless threads remain visible and can set a subject on the next send. No migration is needed; the frontend subject controls remain local and are not published.
+- VERIFIED: Added and deployed support for one shared email-style subject per order conversation. The first subject-bearing message sets the thread subject; later replies retain it, while the existing sender/timestamp history continues to display. Older subjectless threads remain visible and can set a subject on the next send. No migration is needed; frontend subject controls are pushed to the feature branch, but Netlify deployment is not verified.
 - VERIFIED: With `EATS_RIA_ENABLE_GUEST_ORDERS=true`, a synthetic Pateros COD order returned HTTP 201, token-protected tracking returned HTTP 200, same-request retry returned the same order with HTTP 200, invalid tracking tokens returned 401/404, and non-Pateros COD returned HTTP 400. Deleted both synthetic order and guest access row afterward.
 - VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after frontend tracking changes. Existing >500 kB Vite chunk warning remains.
 - COMPLETED: Separate Staff profile identity and Staff Account Settings UI.
@@ -99,7 +99,7 @@ KV GUEST CHECKOUT IMPLEMENTED; ORDER WORKFLOW WITH SHARED SUBJECTS DEPLOYED IN E
 
 ## Currently Being Developed
 
-The connected Edge Function `make-server-ace761ff` is active at version 40. The current Netlify bundle includes the payment QR uploader. The public `product-media` and `payment-qr-codes` and private `order-reference-images` buckets are present. The project uses KV; relational mode remains disabled, and unrelated pending historical migrations were not applied. The subject-thread backend is deployed; the matching frontend subject controls are not published.
+The connected Edge Function `make-server-ace761ff` is active at version 40. The current Netlify bundle includes the payment QR uploader. The public `product-media` and `payment-qr-codes` and private `order-reference-images` buckets are present. The project uses KV; relational mode remains disabled, and unrelated pending historical migrations were not applied. The subject-thread backend is deployed; the matching frontend was pushed to the feature branch, but static-site deployment is not confirmed.
 
 ## Incomplete or Unverified Features
 
