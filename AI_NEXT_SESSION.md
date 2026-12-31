@@ -1,6 +1,30 @@
 # EATS Ria Next-Session Handoff
 
-## Latest Session — 2026-12-31 (Session 41)
+## Latest Session — 2026-12-31 (Session 44)
+
+- Added a KV guest-order API with server-side validation/pricing, regular-only guest policy, Pateros-only COD enforcement, hashed guest-token tracking, atomic KV+access-index persistence, idempotency, and durable rate limiting.
+- Added only targeted KV guest-order migrations `20261231000200` and `20261231000300`; deployed the function as version 38. No relational mode/migrations or static frontend deployment.
+- Synthetic Pateros COD checkout, tracking, same-request retry, missing/wrong-token rejection, and non-Pateros COD rejection passed. Removed the synthetic order/access record. Health returned 200.
+- Frontend tracking now looks up a guest order with its session-stored token. Run the local frontend with `VITE_EATS_RIA_GUEST_CHECKOUT_TESTING=true` for a guest checkout UI test.
+- Important target warning: the user confirmed the connected project is isolated testing, but Supabase CLI reports the project's environment as `production`. Reconfirm that target before future remote writes.
+- `npm run typecheck`, `npm run build`, and `git diff --check` pass; existing chunk-size warning remains.
+- Next: verify online-payment proof flow and Staff/Admin proof viewing, test rate-limit threshold, browser-verify guest submit/tracking locally. Do not deploy the static frontend without approval.
+
+## Latest Session — 2026-12-31 (Session 43)
+
+- Reworked checkout payment method choices into compact responsive cards for GCash, Metrobank, MariBank, and eligible Pateros COD. Payment instructions, QR display, and proof upload remain unchanged.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser verified four cards in a desktop row and a single-column layout at 390px with no horizontal overflow.
+- No backend, migration, or deployment changes were made. Existing payment QR and COD deployment limits remain as recorded below.
+
+## Previous Session — 2026-12-31 (Session 42)
+
+- Restricted checkout COD to regular Pateros delivery and aligned KV/relational server validation with the selected city, composed address, and admin availability settings. Cash on Pickup and Rush COD remain disabled.
+- Added Admin-only per-method GCash, Metrobank, and MariBank QR Ph image management, public-read Storage upload/removal routes, and customer checkout display.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser checks confirmed COD appears for Pateros and disappears for Taguig; the QR panel renders with its no-image state.
+- Deno CLI was unavailable; backend routes were not deployed, the new QR migration was not applied, and authenticated QR upload/render and COD order submission were not live-tested. Production remains at Edge Function v35.
+- Next: verify upload/removal and customer QR rendering on an approved isolated project; validate COD Pateros delivery end to end there. Do not apply migrations or deploy frontend/backend without explicit approval.
+
+## Previous Session — 2026-12-31 (Session 41)
 
 - Optimized the Delivery address actions: use the saved address, edit it, or add one when absent.
 - Add/Edit opens Account > Saved Addresses and offers “Continue checkout” afterward. Guests are asked to sign in; cancelling leaves checkout open.

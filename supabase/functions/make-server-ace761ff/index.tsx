@@ -12,6 +12,9 @@ import { generateAnalyticsInsight } from "./ai_analytics.ts";
 import { registerProductMediaRoutes } from "./product_media_routes.ts";
 import { registerOrderReferenceRoutes } from "./order_reference_routes.ts";
 import { registerRelationalRoutes } from "./relational_routes.tsx";
+import { registerPaymentQrRoutes } from "./payment_qr_routes.ts";
+import { registerKvGuestOrderRoutes } from "./kv_guest_order_routes.ts";
+import { isPaterosDelivery } from "./payment_policy.ts";
 
 const PREFIX = "/make-server-ace761ff";
 const app = new Hono();
@@ -58,6 +61,10 @@ app.use(`${PREFIX}/ai/customer-chat`, bodyLimit({
 app.use(`${PREFIX}/admin/store/products/*`, bodyLimit({
   maxSize: 11 * 1024 * 1024,
   onError: (c) => c.json({ error: "Product media must be 10 MB or smaller." }, 413),
+}));
+app.use(`${PREFIX}/admin/store/payment-qr/*`, bodyLimit({
+  maxSize: 3 * 1024 * 1024,
+  onError: (c) => c.json({ error: "QR image uploads must be 2 MB or smaller." }, 413),
 }));
 
 const body = async (c: any) => {
@@ -159,7 +166,9 @@ if (!relationalBackendEnabled) {
       return String(order?.items?.[lineNumber - 1]?.referenceImagePath || "") || null;
     },
     isReferenceImageAttached: async (path) => {
-      const ownerId = path.match(/^customers\/([0-9a-f-]{36})\//i)?.[1];
+      const customerId = path.match(/^customers\/([0-9a-f-]{36})\//i)?.[1];
+      const guestHash = path.match(/^guests\/([a-f0-9]{64})\//i)?.[1];
+      const ownerId = customerId || (guestHash ? `guest-${guestHash}` : "");
       if (!ownerId) return false;
       const orders = await kv.getByPrefix(`order:${ownerId}:`);
       return orders.some((order: any) =>
@@ -269,6 +278,16 @@ const publicReview = (review: any) => ({
   createdAt: String(review.createdAt || ""),
 });
 
+if (!relationalBackendEnabled) {
+  registerKvGuestOrderRoutes(app, {
+    adminClient,
+    get: kv.get,
+    sha256,
+    isPaterosDelivery,
+    parseImageData,
+  });
+}
+
 // Production remains on KV unless this variable is explicitly set on a
 // separately deployed testing function/project.
 if (relationalBackendEnabled) {
@@ -322,6 +341,53 @@ if (!relationalBackendEnabled) {
     return c.json(result.payload, result.status);
   });
 }
+
+const paymentQrColumn = (method: "gcash" | "metrobank" | "maribank") =>
+  `${method}_qr_path`
+const paymentQrSettingKey = (method: "gcash" | "metrobank" | "maribank") =>
+  `${method}QrPath`
+
+registerPaymentQrRoutes(app, {
+  adminClient,
+  requireAdmin,
+  readPath: async (method) => {
+    if (!relationalBackendEnabled) {
+      const settings = await kv.get("business-settings")
+      return String(settings?.[paymentQrSettingKey(method)] || "")
+    }
+    const column = paymentQrColumn(method)
+    const { data, error } = await adminClient()
+      .from("business_settings")
+      .select(column)
+      .eq("id", 1)
+      .maybeSingle()
+    if (error) throw error
+    return String(data?.[column] || "")
+  },
+  savePath: async (method, path) => {
+    if (!relationalBackendEnabled) {
+      const settings = await kv.get("business-settings") || {}
+      const oldPath = String(settings[paymentQrSettingKey(method)] || "")
+      await kv.set("business-settings", {
+        ...settings,
+        [paymentQrSettingKey(method)]: path,
+      })
+      return oldPath
+    }
+    const column = paymentQrColumn(method)
+    const { data, error: lookupError } = await adminClient()
+      .from("business_settings")
+      .select(column)
+      .eq("id", 1)
+      .maybeSingle()
+    if (lookupError) throw lookupError
+    const { error } = await adminClient()
+      .from("business_settings")
+      .upsert({ id: 1, [column]: path }, { onConflict: "id" })
+    if (error) throw error
+    return String(data?.[column] || "")
+  },
+})
 
 app.post(`${PREFIX}/auth/signup`, async (c) => {
   const data = await body(c);
@@ -527,9 +593,24 @@ app.post(`${PREFIX}/orders`, async (c) => {
   if (!supportedPaymentMethods.includes(paymentMethod)) {
     return c.json({ error: "Select a supported payment method." }, 400);
   }
-  // STEP 50C: COD/COP is on hold pending location eligibility validation.
   if (paymentMethod === "COD/COP" || data.paymentStatus === "COD/COP") {
-    return c.json({ error: "COD/COP is temporarily unavailable." }, 400);
+    if (
+      paymentMethod !== "COD/COP" ||
+      data.orderType === "RUSH" ||
+      data.fulfillment !== "Delivery"
+    ) {
+      return c.json({ error: "COD/COP is not available for this order." }, 400);
+    }
+    const businessSettings = await kv.get("business-settings") || {}
+    if (businessSettings.cod !== true) {
+      return c.json({ error: "COD/COP is currently unavailable." }, 400);
+    }
+    if (
+      businessSettings.paterosDelivery !== true ||
+      !isPaterosDelivery(data)
+    ) {
+      return c.json({ error: "COD is available for delivery orders in Pateros only." }, 400);
+    }
   }
   if (
     auth.profile.role === "ADMIN" &&
@@ -669,6 +750,7 @@ app.post(`${PREFIX}/orders`, async (c) => {
   const {
     paymentProofData: _paymentProofData,
     paymentProofUrl: _paymentProofUrl,
+    deliveryCity: _deliveryCity,
     ...orderData
   } = data;
   const order = {
@@ -685,7 +767,9 @@ app.post(`${PREFIX}/orders`, async (c) => {
     checkoutRequestId,
     status: auth.profile.role === "ADMIN"
       ? data.status || "ORDER CONFIRMED"
-      : "PENDING PAYMENT VERIFICATION",
+      : paymentMethod === "COD/COP"
+        ? "PENDING ADMIN CONFIRMATION"
+        : "PENDING PAYMENT VERIFICATION",
     paymentStatus: auth.profile.role === "ADMIN"
       ? data.paymentStatus || (paymentMethod === "COD/COP" ? "COD/COP" : "PENDING")
       : paymentMethod === "COD/COP"

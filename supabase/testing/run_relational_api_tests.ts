@@ -74,35 +74,49 @@ const checkoutPayload = (
   productId: number,
   paymentMethod: "COD/COP" | "GCash",
   proof = "",
-) => ({
-  checkoutRequestId: crypto.randomUUID(),
-  customerName: "Synthetic Customer",
-  contact: "09170000002",
-  email: customerEmail,
-  address: "100 Test Street, Test Barangay, Taguig",
-  preferredDate: "2030-02-01",
-  preferredTime: "11:00",
-  items: [{
-    id: productId,
-    quantity: 1,
-    flavor: productId === 990001 ? "Synthetic Vanilla" : "Synthetic Chocolate",
-    size: "6 inch",
-    frosting: "Creamy Frosting",
-    design: "Standard design",
-  }],
-  paymentMethod,
-  paymentProofData: proof,
-  proofName: proof ? "synthetic-api-proof.png" : "",
-  fulfillment: "Delivery",
-  courier: "EATS Ria Delivery",
-  fulfillmentInfo: "Synthetic API test address",
-  notes: "Synthetic API test",
-});
+) => {
+  const deliveryCity = paymentMethod === "COD/COP" ? "Pateros" : "Taguig"
+  return {
+    checkoutRequestId: crypto.randomUUID(),
+    customerName: "Synthetic Customer",
+    contact: "09170000002",
+    email: customerEmail,
+    address: `100 Test Street, Test Barangay, ${deliveryCity}`,
+    deliveryCity,
+    preferredDate: "2030-02-01",
+    preferredTime: "11:00",
+    items: [{
+      id: productId,
+      quantity: 1,
+      flavor: productId === 990001 ? "Synthetic Vanilla" : "Synthetic Chocolate",
+      size: "6 inch",
+      frosting: "Creamy Frosting",
+      design: "Standard design",
+    }],
+    paymentMethod,
+    paymentProofData: proof,
+    proofName: proof ? "synthetic-api-proof.png" : "",
+    fulfillment: "Delivery",
+    courier: "EATS Ria Delivery",
+    fulfillmentInfo: "Synthetic API test address",
+    notes: "Synthetic API test",
+  }
+}
 const png =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 const customerToken = await login(customerEmail, customerPassword);
 const adminToken = await login(adminEmail, adminPassword);
+await request("/admin/store", adminToken, {
+  method: "PUT",
+  body: JSON.stringify({
+    business: {
+      businessName: "EATS Ria Test",
+      cod: true,
+      paterosDelivery: true,
+    },
+  }),
+});
 
 try {
   const me = await request("/auth/me", customerToken);
@@ -133,6 +147,19 @@ try {
   });
   const account = await request("/account", customerToken);
   check(account.cart.length === 1 && account.cart[0].quantity === 2, "Cart persistence failed.");
+
+  const outsidePateros = checkoutPayload(productIds[0], "COD/COP");
+  outsidePateros.address = "100 Test Street, Test Barangay, Taguig";
+  outsidePateros.deliveryCity = "Taguig";
+  await expectFailure(
+    400,
+    () =>
+      request("/orders", customerToken, {
+        method: "POST",
+        body: JSON.stringify(outsidePateros),
+      }),
+    "COD/COP was accepted for delivery outside Pateros.",
+  );
 
   const cancellable = await request("/orders", customerToken, {
     method: "POST",

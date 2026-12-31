@@ -1,5 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { CartItem, CheckoutData, CustomerProfile, Order, SavedAddress } from "../types"
+import { apiRequest } from "../lib/backend"
+import { paymentQrPublicUrl } from "../lib/paymentQr"
 import {
   cartSignature,
   contactErrorMessage,
@@ -31,6 +33,21 @@ const formatDeliveryAddress = (address: DeliveryAddressFields) =>
     .filter(Boolean)
     .join(", ")
 
+const readSavedBusinessSettings = (): Record<string, string | boolean> => {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem("eats-ria-admin-settings") || "{}")
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string | boolean] =>
+          typeof entry[1] === "string" || typeof entry[1] === "boolean",
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
 export function Checkout({
   close,
   complete,
@@ -58,6 +75,9 @@ export function Checkout({
   const [orderSpeed, setOrderSpeed] = useState<"regular" | "rush">("regular")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState("")
+  const [businessSettings, setBusinessSettings] = useState(readSavedBusinessSettings)
+  const [paymentSettingsError, setPaymentSettingsError] = useState("")
+  const [paymentSettingsLoading, setPaymentSettingsLoading] = useState(true)
   const [deliveryAddress, setDeliveryAddress] = useState<DeliveryAddressFields>(() => ({
     houseNumber: defaultAddress?.house || "",
     buildingName: "",
@@ -75,7 +95,11 @@ export function Checkout({
     preferredDate: "",
     preferredTime: "",
     orderType: "REGULAR",
-    paymentMethod: preferredPayment,
+    paymentMethod:
+      preferredPayment === "COD/COP" && defaultAddress?.city !== "Pateros"
+        ? "GCash"
+        : preferredPayment,
+    deliveryCity: defaultAddress?.city || "",
     fulfillment: "Delivery",
     courier: "Grab",
     fulfillmentInfo: "",
@@ -94,6 +118,10 @@ export function Checkout({
     if (field === "city") next.barangay = ""
     setDeliveryAddress(next)
     update("address", formatDeliveryAddress(next))
+    update("deliveryCity", next.city)
+    if (field === "city" && value !== "Pateros" && data.paymentMethod === "COD/COP") {
+      update("paymentMethod", "GCash")
+    }
   }
   const useSavedAddress = () => {
     if (!defaultAddress) return
@@ -108,7 +136,35 @@ export function Checkout({
     }
     setDeliveryAddress(savedDeliveryAddress)
     update("address", formatDeliveryAddress(savedDeliveryAddress))
+    update("deliveryCity", savedDeliveryAddress.city)
+    if (savedDeliveryAddress.city !== "Pateros" && data.paymentMethod === "COD/COP") {
+      update("paymentMethod", "GCash")
+    }
   }
+  useEffect(() => {
+    let active = true
+    void apiRequest<{ business?: Record<string, string | boolean> }>("/store")
+      .then(({ business }) => {
+        if (!active) return
+        const settings = business && typeof business === "object" ? business : {}
+        setBusinessSettings(settings)
+        setPaymentSettingsError("")
+      })
+      .catch((error) => {
+        if (!active) return
+        setPaymentSettingsError(
+          error instanceof Error
+            ? error.message
+            : "Current payment settings could not be loaded.",
+        )
+      })
+      .finally(() => {
+        if (active) setPaymentSettingsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   const itemsSubtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
   // Disabled until Testing backend deployed AND rush API regression passes.
   const rushCheckoutReady = import.meta.env.VITE_EATS_RIA_RUSH_CHECKOUT_TESTING === "true"
@@ -133,12 +189,25 @@ export function Checkout({
   ]
     .filter(Boolean)
     .join(", ")
-  let businessSettings: Record<string, string | boolean> = {}
-  try {
-    businessSettings = JSON.parse(localStorage.getItem("eats-ria-admin-settings") || "{}")
-  } catch {
-    businessSettings = {}
-  }
+  const codAvailable =
+    businessSettings.cod === true &&
+    businessSettings.paterosDelivery === true &&
+    orderSpeed !== "rush" &&
+    data.fulfillment === "Delivery" &&
+    deliveryAddress.city === "Pateros"
+  const paymentMethods: Order["paymentMethod"][] = codAvailable
+    ? ["GCash", "Metrobank", "Maribank", "COD/COP"]
+    : ["GCash", "Metrobank", "Maribank"]
+  const qrPathKey =
+    data.paymentMethod === "GCash"
+      ? "gcashQrPath"
+      : data.paymentMethod === "Metrobank"
+        ? "metrobankQrPath"
+        : data.paymentMethod === "Maribank"
+          ? "maribankQrPath"
+          : ""
+  const paymentQrPath = qrPathKey ? String(businessSettings[qrPathKey] || "") : ""
+  const paymentQrUrl = paymentQrPublicUrl(paymentQrPath)
   const canContinue =
     step === 1
       ? Boolean(data.customerName && isValidContact(data.contact) && data.email)
@@ -146,7 +215,14 @@ export function Checkout({
         ? Boolean(validSchedule && data.preferredTime)
         : step === 3
             ? data.fulfillment !== "Delivery" || validDeliveryAddress
-          : data.paymentMethod === "COD/COP" || Boolean(data.paymentProofData)
+          : data.paymentMethod === "COD/COP"
+            ? codAvailable
+            : Boolean(data.paymentProofData)
+  useEffect(() => {
+    if (data.paymentMethod === "COD/COP" && !codAvailable) {
+      update("paymentMethod", "GCash")
+    }
+  }, [codAvailable, data.paymentMethod])
   const submitOrder = async () => {
     if (submitting) return
     if (!validSchedule) {
@@ -156,6 +232,11 @@ export function Checkout({
     }
     if (orderSpeed === "rush" && !rushCheckoutReady) {
       setSubmitError("Rush checkout is disabled until the Testing backend and fee checks pass.")
+      return
+    }
+    if (data.paymentMethod === "COD/COP" && !codAvailable) {
+      setSubmitError("Cash on Delivery is available for Pateros delivery orders only.")
+      setStep(3)
       return
     }
     if (data.paymentMethod !== "COD/COP" && !data.paymentProofData) {
@@ -361,10 +442,18 @@ export function Checkout({
                     const choice = event.target.value
                     if (choice === "Pickup") {
                       update("fulfillment", "Personal Pickup")
+                      update("deliveryCity", "")
                       update("courier", "Not applicable")
                       update("fulfillmentInfo", "Pickup at EATS Ria")
                     } else {
                       update("fulfillment", "Delivery")
+                      update("deliveryCity", deliveryAddress.city)
+                      if (
+                        data.paymentMethod === "COD/COP" &&
+                        deliveryAddress.city !== "Pateros"
+                      ) {
+                        update("paymentMethod", "GCash")
+                      }
                       if (data.fulfillmentInfo === "Pickup at EATS Ria")
                         update("fulfillmentInfo", "")
                       update(
@@ -515,27 +604,48 @@ export function Checkout({
           )}
           {step === 4 && (
             <div className="payment-options">
-              {(["GCash", "Metrobank", "Maribank", "COD/COP"] as const).map((x) => (
-                <label key={x}>
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={data.paymentMethod === x}
-                    onChange={() => update("paymentMethod", x)}
-                  />
-                  <span>
-                    <strong>{paymentMethodLabel(x)}</strong>
-                    <small>
-                      {x === "COD/COP"
-                        ? "No payment proof required"
-                        : "Payment proof required before checkout"}
-                    </small>
-                  </span>
-                </label>
-              ))}
+              {paymentSettingsLoading && (
+                <p className="payment-settings-status" role="status">
+                  Loading the latest payment instructions…
+                </p>
+              )}
+              {paymentSettingsError && (
+                <p className="payment-settings-error" role="alert">
+                  Payment settings could not be refreshed: {paymentSettingsError}
+                </p>
+              )}
+              <div className="payment-method-options">
+                {paymentMethods.map((x) => (
+                  <label
+                    key={x}
+                    className={data.paymentMethod === x ? "is-selected" : undefined}
+                  >
+                    <input
+                      type="radio"
+                      name="payment"
+                      checked={data.paymentMethod === x}
+                      onChange={() => update("paymentMethod", x)}
+                    />
+                    <span>
+                      <strong>
+                        {x === "COD/COP" ? "Cash on Delivery" : paymentMethodLabel(x)}
+                      </strong>
+                      <small>
+                        {x === "COD/COP"
+                          ? "Available for delivery orders in Pateros only"
+                          : "Payment proof required before checkout"}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </div>
               <div className="payment-instructions">
                 <span>Selected Payment Method</span>
-                <strong>{paymentMethodLabel(data.paymentMethod)}</strong>
+                <strong>
+                  {data.paymentMethod === "COD/COP"
+                    ? "Cash on Delivery"
+                    : paymentMethodLabel(data.paymentMethod)}
+                </strong>
                 <p>
                   {data.paymentMethod === "GCash"
                     ? `Send payment to GCash ${String(businessSettings.gcash || "09177135623")}.`
@@ -546,8 +656,24 @@ export function Checkout({
                             businessSettings.metrobank ||
                               "Contact EATS Ria to confirm the current Metrobank account destination before transferring.",
                           )
-                        : "COD/COP is available for applicable Pateros orders. Pay upon delivery or collection."}
+                        : "Cash on Delivery is available for eligible Pateros delivery orders."}
                 </p>
+                {data.paymentMethod !== "COD/COP" && (
+                  <div className="payment-qr-panel">
+                    <span>QR Ph · {data.paymentMethod}</span>
+                    {paymentQrUrl ? (
+                      <img
+                        src={paymentQrUrl}
+                        alt={`${data.paymentMethod} QR Ph payment code`}
+                      />
+                    ) : (
+                      <p>
+                        No QR code has been uploaded for this payment method. Please contact
+                        EATS Ria before sending payment.
+                      </p>
+                    )}
+                  </div>
+                )}
                 <b>
                   {data.paymentMethod === "COD/COP"
                     ? "Downpayment: ₱0 (COD/COP exempt)"

@@ -6,6 +6,7 @@ import {
 import { generateAnalyticsInsight } from "./ai_analytics.ts";
 import { registerProductMediaRoutes } from "./product_media_routes.ts";
 import { registerOrderReferenceRoutes } from "./order_reference_routes.ts";
+import { isPaterosDelivery } from "./payment_policy.ts";
 
 const PREFIX = "/make-server-ace761ff";
 const PROOF_BUCKET = "payment-proofs";
@@ -305,6 +306,32 @@ export function registerRelationalRoutes(
   { adminClient }: Dependencies,
 ) {
   const client = () => adminClient();
+  const checkCodAvailability = async (
+    data: any,
+  ): Promise<{ error: string; status: 400 | 503 } | null> => {
+    const { data: settings, error } = await client()
+      .from("business_settings")
+      .select("cod_enabled, pateros_delivery_enabled")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (error || !settings) {
+      return {
+        error: "COD/COP availability could not be verified.",
+        status: 503,
+      };
+    }
+    if (settings.cod_enabled !== true) {
+      return { error: "COD/COP is currently unavailable.", status: 400 };
+    }
+    if (settings.pateros_delivery_enabled !== true || !isPaterosDelivery(data)) {
+      return {
+        error: "COD is available for delivery orders in Pateros only.",
+        status: 400,
+      };
+    }
+    return null;
+  };
 
   // The bucket is intentionally public-read (customer product photos), with
   // writes routed ONLY through authenticated admin endpoints using service role.
@@ -723,13 +750,10 @@ export function registerRelationalRoutes(
           gcash: s.gcash,
           metrobank: s.metrobank,
           maribank: s.maribank,
+          gcashQrPath: s.gcash_qr_path,
+          metrobankQrPath: s.metrobank_qr_path,
+          maribankQrPath: s.maribank_qr_path,
           cod: s.cod_enabled,
-          // STEP64A3: TESTING only, account pickup only, runtime fail-closed.
-          codCheckoutEnabled:
-            Deno.env.get("EATS_RIA_ENABLE_COD_COP_TESTING") === "true" &&
-            new URL(Deno.env.get("SUPABASE_URL") || "https://unset.invalid")
-              .hostname.split(".")[0] === "huwngpgwxjubcyzgeyou" &&
-            s.cod_enabled === true,
           paterosDelivery: s.pateros_delivery_enabled,
           couriers: (couriers.data || []).filter((row: any) => row.enabled)
             .map((row: any) => row.courier_name).join(", "),
@@ -919,10 +943,6 @@ export function registerRelationalRoutes(
       return c.json({ error: "Guest checkout is temporarily unavailable." }, 503);
     }
     const data = await jsonBody(c);
-    // STEP 50C: COD/COP remains unavailable until address eligibility is verified.
-    if (data.paymentMethod === "COD/COP") {
-      return c.json({ error: "COD/COP is temporarily unavailable." }, 400);
-    }
     const missing = required(data, [
       "customerName",
       "contact",
@@ -958,6 +978,10 @@ export function registerRelationalRoutes(
       bounded(data.notes, 2001).length > 2000
     ) {
       return c.json({ error: "One or more guest order fields are too long." }, 400);
+    }
+    if (data.paymentMethod === "COD/COP") {
+      const codError = await checkCodAvailability(data);
+      if (codError) return c.json({ error: codError.error }, codError.status);
     }
     const preferredDate = new Date(`${data.preferredDate}T00:00:00+08:00`);
     const todayInManila = new Intl.DateTimeFormat("en-CA", {
@@ -1352,21 +1376,9 @@ export function registerRelationalRoutes(
     const auth = await requireUser(c);
     if ("response" in auth) return auth.response;
     const data = await jsonBody(c);
-    // STEP64A3: Authenticated Cash on Pickup pilot, Testing project ONLY.
-    // Delivery eligibility has not been verified: COD Delivery stays blocked.
     if (data.paymentMethod === "COD/COP") {
-      const runtimeRef = new URL(Deno.env.get("SUPABASE_URL") || "https://unset.invalid")
-        .hostname.split(".")[0];
-      if (runtimeRef !== "huwngpgwxjubcyzgeyou" ||
-          Deno.env.get("EATS_RIA_ENABLE_COD_COP_TESTING") !== "true") {
-        return c.json({ error: "COD/COP is temporarily unavailable." }, 400);
-      }
-      if (data.fulfillment !== "Personal Pickup") {
-        return c.json({ error: "Cash on Delivery is not yet available. Select Personal Pickup for Cash on Pickup." }, 400);
-      }
-      if (data.paymentProofData || data.proofName) {
-        return c.json({ error: "Cash on Pickup must not include an online payment proof." }, 400);
-      }
+      const codError = await checkCodAvailability(data);
+      if (codError) return c.json({ error: codError.error }, codError.status);
     }
     const missing = required(data, [
       "customerName", "contact", "preferredDate", "preferredTime",
@@ -1415,39 +1427,6 @@ export function registerRelationalRoutes(
     ).toISOString().slice(0, 10);
     if (dateString < earliestManilaDate) {
       return c.json({ error: `${orderType} orders require at least ${advanceDays} days advance booking.` }, 400);
-    }
-
-    
-    if (data.paymentMethod === "COD/COP") {
-      const { data: settings, error: settingsError } = await client()
-        .from("business_settings")
-        .select("cod_enabled, pateros_delivery_enabled")
-        .eq("id", 1)
-        .maybeSingle();
-
-      if (settingsError || !settings) {
-        return c.json(
-          { error: "COD/COP availability could not be verified." },
-          503
-        );
-      }
-
-      if (settings.cod_enabled !== true) {
-        return c.json(
-          { error: "COD/COP is currently unavailable." },
-          400
-        );
-      }
-
-      if (
-        data.fulfillment === "Delivery" &&
-        settings.pateros_delivery_enabled !== true
-      ) {
-        return c.json(
-          { error: "COD/COP delivery is currently unavailable." },
-          400
-        );
-      }
     }
 
     // Reject malformed or missing online proof BEFORE any database writes or upload.
@@ -2168,6 +2147,9 @@ export function registerRelationalRoutes(
         gcash: b.gcash || "",
         metrobank: b.metrobank || "",
         maribank: b.maribank || "",
+        gcash_qr_path: b.gcashQrPath || "",
+        metrobank_qr_path: b.metrobankQrPath || "",
+        maribank_qr_path: b.maribankQrPath || "",
         cod_enabled: b.cod !== false,
         pateros_delivery_enabled: b.paterosDelivery !== false,
         delivery_notes: b.deliveryNotes || "",
