@@ -49,6 +49,7 @@ import { ReceiptModal } from "./components/ReceiptModal"
 import "./styles/cart.css"
 import "./styles/ingredients.css"
 import "./styles/flavor-images.css" // EATS_RIA_STEP25_FLAVOR_IMAGE_MANAGER
+import "./styles/payment-qr.css"
 
 export default function App() {
   const [page, setPageState] = useState<Page>("home")
@@ -1060,7 +1061,10 @@ export default function App() {
             const newOrder = result.order
             setReferenceUploadToken(`${crypto.randomUUID()}${crypto.randomUUID()}`)
             if (!customerAuthenticated && result.guestAccessToken) {
-              sessionStorage.setItem(`eats-ria-guest-order:${newOrder.id}`, result.guestAccessToken)
+              sessionStorage.setItem(
+                `eats-ria-guest-order:${newOrder.id.toUpperCase()}`,
+                result.guestAccessToken,
+              )
             }
             setOrders((current) => [newOrder, ...current])
             setProfile((current) => ({

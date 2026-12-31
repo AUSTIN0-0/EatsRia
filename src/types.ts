@@ -76,6 +76,7 @@ export type PaymentStatus =
 export type Order = {
   id: string
   userId?: string
+  isGuest?: boolean
   // Historical archive rows are immutable; protect admin and customer actions.
   isHistorical?: boolean
   customerName: string
@@ -124,6 +125,7 @@ export type CheckoutData = Pick<
   | "notes"
   | "proofName"
 > & {
+  deliveryCity: string
   orderType: "REGULAR" | "RUSH"
   paymentProofData: string
   checkoutRequestId: string

@@ -11,6 +11,7 @@ EATS Ria is a web-based cake ordering and management system for customers, staff
 - Authentication: Supabase Auth with PKCE browser sessions.
 - Primary deployed storage: Supabase KV table `kv_store_ace761ff` for profiles, addresses, carts, catalog, orders, reviews, staff accounts, and audit records.
 - Product gallery media: the public-read `product-media` Storage bucket is applied to the connected production project. Staff/Admin uploads go through authenticated Edge Function routes; the KV catalog stores up to four media URL/path/type records per product. JPG, PNG, GIF, and MP4 are accepted at up to 10 MB per file. The bucket is intentionally public for storefront delivery; uploads and unused-object cleanup remain server-authorized. The optional relational `products.media` column migration remains unapplied because production is KV-backed.
+- Payment QR images: source adds the public-read `payment-qr-codes` Storage bucket and authenticated Admin-only uploads for separate GCash, Metrobank, and MariBank images. KV stores the public object paths in `business-settings`; relational mode uses the matching `business_settings` path columns. The 2 MB JPG/PNG/WebP bucket migration is source-only and has not been applied or deployed.
 - Customer order reference images: the private `order-reference-images` bucket and matching Edge Function routes are deployed to the connected production project. Local source carries customer/guest-scoped JPG/PNG paths (10 MB max) through cart and order persistence and allows Staff/Admin to request five-minute signed URLs. Authenticated upload/order/staff-view flows still need an end-to-end customer test.
 - Checkout delivery addresses use the same shared Metro Manila city and city-dependent barangay options as signup; changing the city clears the selected barangay. The wide delivery form shows a live formatted-address preview ordered as house number, building name, street, barangay, and city, while checkout sends the composed address snapshot expected by existing order APIs. The “Use my current address” action uses the saved default address or the first saved address. Customers can add/edit addresses from checkout in Account > Saved Addresses and return to checkout afterward; guests are prompted to sign in. Pickup does not require an address.
 - Optional relational backend: PostgreSQL relational routes behind `EATS_RIA_DATA_BACKEND=relational` in an explicitly matched non-production project. The schema, migrations, and test scripts are present.
@@ -20,6 +21,8 @@ EATS Ria is a web-based cake ordering and management system for customers, staff
 
 The configured public project reference is `pvdkydzahahzqtdlpvoc`. Only the public anon key belongs in frontend source. Service-role keys and other secrets must remain in the Supabase function runtime.
 
+The user confirmed this connected project has been repurposed as isolated testing and approved synthetic test writes. The Supabase CLI still labels it `production`; treat that as a deployment warning and do not infer isolation from either the label or the user's statement alone in future sessions. Session 44 made only guest-order KV schema/function changes and removed its synthetic test order; no static frontend deployment was made.
+
 ## Repository Structure
 
 - `src/App.tsx`: application state, authentication/session hydration, shopping, and top-level page switching.
@@ -28,12 +31,14 @@ The configured public project reference is `pvdkydzahahzqtdlpvoc`. Only the publ
 - `src/admin/`: admin/staff dashboard, analytics, sections, modals, and dashboard state/actions.
 - `src/admin/ProductMediaEditor.tsx`: four-slot product gallery uploader used in the Staff/Admin product editor.
 - `src/lib/backend.ts`: frontend API, Supabase Auth, password, OAuth, and profile helpers.
+- `src/lib/paymentQr.ts`: builds public customer-facing URLs for Admin-uploaded payment QR images.
 - `src/lib/supabaseClient.ts`: Supabase client and Edge Function URL construction.
 - `src/config/supabaseProject.ts`: public project reference and public anon key.
 - `src/data/catalog.ts`: local starter catalog and defaults.
 - `src/data/metroManilaLocations.ts`: shared city and city-dependent barangay choices for signup and delivery checkout.
 - `src/styles/`: application CSS.
 - `supabase/functions/make-server-ace761ff/`: Hono Edge Function, KV operations, and relational route registration.
+- `supabase/functions/make-server-ace761ff/payment_qr_routes.ts`: Admin-authorized payment QR image upload/removal; `payment_policy.ts` validates Pateros COD delivery payloads.
 - `supabase/migrations/`: KV, storage, relational schema, and feature migrations.
 - `supabase/testing/`: isolated relational test tools and run instructions.
 - `SECURITY-REVIEW.md`: security findings and remediations already recorded.
@@ -48,6 +53,7 @@ Important KV namespaces include:
 - `addresses:<userId>`
 - `cart:<userId>`
 - `order:<orderId>`
+- `order:guest-<sha256GuestToken>:<orderId>` and the separate `kv_guest_order_access` index for guest-order ownership, idempotency, and expiry.
 - `review:<productId>:<userId>`
 - `staff-<uuid>` or staff profile records
 - `audit:<timestamp>:<userId>:<uuid>`
@@ -64,7 +70,7 @@ The additive product media migration adds a `media` JSONB column for relational 
 - CUSTOMER: shopping, account, address, cart, order, review, and customer profile operations.
 - STAFF: operations access for order/admin working surfaces and staff audit login/logout events. Staff role is synced between the profile and Supabase app metadata.
 - ADMIN: administrative management of customers, staff, store, orders, payments, reviews, settings, and audit records.
-- GUEST: browsing and cart behavior may be available locally, but production order submission and account access rules must be followed by the backend.
+- GUEST: browsing/cart is available; KV guest ordering is gated by `EATS_RIA_ENABLE_GUEST_ORDERS`, uses server-priced catalog items, durable atomic idempotency/rate limiting, and 30-day token-protected tracking. Guest orders are regular-only; COD still requires enabled Pateros delivery policy. The frontend submit control also requires `VITE_EATS_RIA_GUEST_CHECKOUT_TESTING=true` unless authenticated.
 
 Administrative session hydration is backend-verified; a frontend role claim alone is not sufficient.
 
@@ -74,7 +80,7 @@ Administrative session hydration is backend-verified; a frontend role claim alon
 - Customer signup requires valid email, a strong password, and terms acceptance.
 - Password reset and account update use Supabase Auth.
 - Regular orders require at least seven days; rush orders require at least three days and add the project-defined rush fee.
-- GCash and bank orders require a 10% downpayment and verification. COD/COP is not an advance-downpayment flow but still requires applicable approval.
+- GCash and bank orders require a 10% downpayment and verification. COD is available only for regular Delivery orders whose selected city and composed address both identify Pateros, when COD and Pateros delivery settings are enabled. Cash on Pickup and Rush COD are not enabled. COD orders require Admin approval and no advance downpayment.
 - Orders preserve historical item names/prices; later catalog changes must not silently rewrite order history.
 - Customer cancellation is status-dependent.
 - Completed-purchase verification is required for named customer reviews.
@@ -84,7 +90,7 @@ Administrative session hydration is backend-verified; a frontend role claim alon
 
 ## Existing UI and Design
 
-The frontend is a custom EATS Ria branded storefront and dashboard rather than a generic component shell. Shared visual conventions live in `src/styles/index.css` and cart/ingredient/flavor CSS modules. The public site includes responsive storefront layouts, while the admin dashboard uses dedicated analytics and management sections.
+The frontend is a custom EATS Ria branded storefront and dashboard rather than a generic component shell. Shared visual conventions live in `src/styles/index.css` and cart/ingredient/flavor CSS modules. The public site includes responsive storefront layouts, while the admin dashboard uses dedicated analytics and management sections. Checkout payment choices use compact responsive cards; payment instructions, QR details, and proof upload remain separate sections.
 
 ## Coding Conventions
 
@@ -102,7 +108,8 @@ The frontend is a custom EATS Ria branded storefront and dashboard rather than a
 - Gemini availability and quota are checked when the Admin analytics assistant sends an insight request; Settings does not imply the external service is currently reachable.
 - Customer chatbot Gemini use is opt-in per mounted session, limited to public menu/FAQ questions, and protected by a per-account in-memory rate limit (best effort per Edge Function instance, not a durable distributed quota).
 - The repository contains no automated Vitest/Jest test suite; available validation is typechecking, Vite build, Deno scripts, and manual/browser checks.
-- Guest checkout behavior must be verified against the active backend mode.
+- Payment QR bucket creation and QR upload API source must be migrated/deployed before live uploads; no production deployment is implied by source changes.
+- Guest checkout was deployed and synthetically verified in KV mode during Session 44. The connected project is user-confirmed isolated testing but remains labeled production by the CLI; do not assume future production deploys are safe. The local frontend still requires the test-only Vite flag and has not been deployed.
 - Deployment status and live behavior must be verified against the connected project; see `AI_CURRENT_STATE.md` for checks and remaining gaps.
 
 ## Verified Features
@@ -123,6 +130,9 @@ The following have direct implementation evidence:
 - Product customization uses numbered steps, flavor-choice thumbnails (using staff-managed images when available and local defaults otherwise) independent from the product gallery, and a responsive four-slot image/GIF/video gallery. On wider customer product pages, the gallery, compact “About this cake” panel, and same-width Reviews card are stacked in the left column, with product details and customization on the right; the customization panel stretches to align with the Reviews card. These columns stack on narrow screens. Size and Frosting selectors use full-width rows; Customization precedes Quantity, and both stack at narrower widths to keep selected options legible. Related products appear below. Staff/Admin product editing exposes authenticated uploads for JPG, PNG, GIF, and MP4, up to 10 MB each.
 - Public review pages show only published backend reviews; hard-coded preview reviews have been removed. Product-page reviews display all published entries in a keyboard-focusable scrolling list when content exceeds its height limit. Customers submit reviews from Account > Purchases after a completed order, and both KV and relational routes validate purchase eligibility server-side.
 - Staff/Admin payment-confirmation support in the KV backend.
+- Source implements Pateros-only COD delivery gating in checkout and KV/relational order routes; the backend checks both `deliveryCity` and the final city segment of the composed address, plus business availability settings. Checkout payment choices use compact responsive cards.
+- Source implements per-method Admin QR Ph uploads/removal for GCash, Metrobank, and MariBank, with signature/size validation, public-read Storage paths, and customer checkout rendering. Production bucket/function rollout and authenticated end-to-end upload/render tests remain pending.
+- KV guest checkout now uses an additive migration for durable access/idempotency and rate-limit state, atomically writes guest orders alongside the existing KV store, keeps raw access tokens out of database state, and exposes token-authorized tracking. Synthetic Pateros COD submit, tracking, idempotent retry, wrong/missing token rejection, non-Pateros COD rejection, and cleanup were verified in Session 44. Online-payment proof and rate-limit threshold remain unverified end to end.
 - Staff sign-in and sign-out audit records, plus staff-account status snapshots for enabled, disabled, and deleted states.
 - Business analytics calculations and range filtering in the admin dashboard.
 - Sales, product, category, status, and payment visualizations.

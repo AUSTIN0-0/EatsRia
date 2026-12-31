@@ -1,4 +1,5 @@
 import { apiRequest } from "../../lib/backend"
+import { paymentQrPublicUrl } from "../../lib/paymentQr"
 import { useEffect, useState } from "react"
 
 import { safeProductImage } from "../../utils/helpers"
@@ -43,6 +44,7 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     backend: "Checking",
     ollama: "Checked on request",
   })
+  const [qrUploading, setQrUploading] = useState<string | null>(null)
   useEffect(() => {
     void apiRequest<{ status: string }>("/health")
       .then(() => setSystemStatus((current) => ({ ...current, backend: "Online" })))
@@ -59,6 +61,72 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
     const text = `${record.fullName || ""} ${record.email || ""} ${record.targetEmail || ""} ${record.event || ""}`.toLowerCase()
     return matchesEvent && text.includes(auditSearch.trim().toLowerCase())
   })
+  const paymentQrMethods = [
+    { key: "gcash", label: "GCash" },
+    { key: "metrobank", label: "Metrobank" },
+    { key: "maribank", label: "MariBank" },
+  ] as const
+  const uploadPaymentQr = async (
+    method: (typeof paymentQrMethods)[number]["key"],
+    file?: File,
+  ) => {
+    if (!file) return
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setSettingsError("QR images must be JPG, PNG, or WebP.")
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setSettingsError("QR images must be 2 MB or smaller.")
+      return
+    }
+
+    setSettingsError("")
+    setSettingsSaved(false)
+    setQrUploading(method)
+    try {
+      const form = new FormData()
+      form.append("file", file)
+      const result = await apiRequest<{ path: string; warning?: string }>(
+        `/admin/store/payment-qr/${method}`,
+        { method: "POST", body: form },
+      )
+      setAdminSettings((current) => ({
+        ...current,
+        [`${method}QrPath`]: result.path,
+      }))
+      setSettingsSaved(true)
+      if (result.warning) setSettingsError(result.warning)
+    } catch (error) {
+      setSettingsError(
+        error instanceof Error ? error.message : "The payment QR image could not be uploaded.",
+      )
+    } finally {
+      setQrUploading(null)
+    }
+  }
+  const removePaymentQr = async (method: (typeof paymentQrMethods)[number]["key"]) => {
+    setSettingsError("")
+    setSettingsSaved(false)
+    setQrUploading(method)
+    try {
+      const result = await apiRequest<{ success: boolean; warning?: string }>(
+        `/admin/store/payment-qr/${method}`,
+        { method: "DELETE" },
+      )
+      setAdminSettings((current) => ({
+        ...current,
+        [`${method}QrPath`]: "",
+      }))
+      setSettingsSaved(true)
+      if (result.warning) setSettingsError(result.warning)
+    } catch (error) {
+      setSettingsError(
+        error instanceof Error ? error.message : "The payment QR image could not be removed.",
+      )
+    } finally {
+      setQrUploading(null)
+    }
+  }
 
   return (
     <section className="admin-panel admin-settings-page">
@@ -331,7 +399,6 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
       </fieldset>
       {[
         ["Business Information", ["businessName", "contact", "email", "address", "description"]],
-        ["Payment Settings", ["gcash", "metrobank", "maribank"]],
         ["Delivery Settings", ["couriers", "deliveryNotes"]],
         ["Order Settings", ["cancellation", "processing"]],
         ["Account Settings", ["adminName", "adminEmail"]],
@@ -355,6 +422,69 @@ export function SettingsSection({ d }: { d: AdminCtx }) {
           ))}
         </fieldset>
       ))}
+      <fieldset className="admin-payment-settings">
+        <legend>Payment Settings · QR Ph</legend>
+        <div className="admin-payment-details-grid">
+          {(["gcash", "metrobank", "maribank"] as const).map((key) => (
+            <label key={key}>
+              {key.replace(/([A-Z])/g, " $1")}
+              <input
+                type="text"
+                value={String(adminSettings[key] ?? "")}
+                onChange={(event) =>
+                  setAdminSettings((current) => ({
+                    ...current,
+                    [key]: event.target.value,
+                  }))
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <div className="admin-payment-qr-grid">
+          {paymentQrMethods.map(({ key, label }) => {
+            const qrPath = String(adminSettings[`${key}QrPath`] || "")
+            const busy = qrUploading === key
+            return (
+              <article className="admin-payment-qr-card" key={key}>
+                <div className="admin-payment-qr-preview">
+                  {qrPath ? (
+                    <img src={paymentQrPublicUrl(qrPath)} alt={`${label} QR Ph preview`} />
+                  ) : (
+                    <span>No QR image</span>
+                  )}
+                </div>
+                <div className="admin-payment-qr-controls">
+                  <strong>{label} QR Ph</strong>
+                  <small>JPG, PNG, or WebP · up to 2 MB</small>
+                  <label className="admin-photo-upload">
+                    {busy ? "Uploading…" : qrPath ? "Change QR Image" : "Upload QR Image"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={busy}
+                      onChange={(event) => {
+                        void uploadPaymentQr(key, event.target.files?.[0])
+                        event.target.value = ""
+                      }}
+                    />
+                  </label>
+                  {qrPath && (
+                    <button
+                      type="button"
+                      className="admin-photo-remove"
+                      disabled={busy}
+                      onClick={() => void removePaymentQr(key)}
+                    >
+                      Remove QR Image
+                    </button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Notification Settings</legend>
         {[

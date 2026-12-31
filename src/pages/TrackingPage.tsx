@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Order, OrderStatus } from "../types"
 import { Button, Icon, SectionTitle } from "../components/ui"
 import { paymentSummaryLabel, safeProductImage } from "../utils/helpers"
+import { apiRequest } from "../lib/backend"
 
 export function TrackingPage({
   orders,
@@ -14,9 +15,38 @@ export function TrackingPage({
 }) {
   const [order, setOrder] = useState(activeOrderId || "")
   const [searched, setSearched] = useState(false)
-  const trackedOrder = searched
-    ? orders.find((item) => item.id.toLowerCase() === order.trim().toLowerCase())
-    : undefined
+  const [trackedOrder, setTrackedOrder] = useState<Order>()
+  const [trackingError, setTrackingError] = useState("")
+  const [trackingLoading, setTrackingLoading] = useState(false)
+  const trackOrder = async () => {
+    if (trackingLoading || !order.trim()) return
+    const orderId = order.trim().toUpperCase()
+    setSearched(true)
+    setTrackedOrder(undefined)
+    setTrackingError("")
+    setTrackingLoading(true)
+    const guestToken = sessionStorage.getItem(`eats-ria-guest-order:${orderId}`)
+    try {
+      if (guestToken) {
+        const result = await apiRequest<{ order: Order }>(
+          `/guest/orders/${encodeURIComponent(orderId)}`,
+          { headers: { "X-Guest-Order-Token": guestToken } },
+        )
+        setTrackedOrder(result.order)
+      } else {
+        const localOrder = orders.find(
+          (item) => item.id.toUpperCase() === orderId && !item.isGuest,
+        )
+        if (localOrder) setTrackedOrder(localOrder)
+      }
+    } catch (error) {
+      setTrackingError(
+        error instanceof Error ? error.message : "Order tracking is temporarily unavailable.",
+      )
+    } finally {
+      setTrackingLoading(false)
+    }
+  }
   const steps: OrderStatus[] = [
     ...(trackedOrder?.paymentMethod === "COD/COP"
       ? []
@@ -31,6 +61,7 @@ export function TrackingPage({
   const eligible =
     trackedOrder &&
     !trackedOrder.isHistorical &&
+    !trackedOrder.isGuest &&
     ["ORDER CONFIRMED", "PREPARING"].includes(trackedOrder.status)
   return (
     <main className="page-main tracking-page">
@@ -47,10 +78,14 @@ export function TrackingPage({
           onChange={(e) => {
             setOrder(e.target.value)
             setSearched(false)
+            setTrackedOrder(undefined)
+            setTrackingError("")
           }}
           placeholder="Enter Order Number (e.g. EATS-0001)"
         />
-        <Button onClick={() => setSearched(true)}>Track order</Button>
+        <Button onClick={() => void trackOrder()}>
+          {trackingLoading ? "Checking..." : "Track order"}
+        </Button>
       </div>
       {searched && trackedOrder && (
         <div className="order-card">
@@ -150,11 +185,11 @@ export function TrackingPage({
           )}
         </div>
       )}
-      {searched && !trackedOrder && (
+      {searched && !trackingLoading && !trackedOrder && (
         <div className="empty-state">
           <Icon name="search" />
           <h3>Order not found</h3>
-          <p>Check your order number and try again.</p>
+          <p>{trackingError || "Check your order number and try again."}</p>
         </div>
       )}
     </main>

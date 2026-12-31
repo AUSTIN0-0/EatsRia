@@ -1032,7 +1032,71 @@ Align the customization panel’s bottom edge with the end of the Reviews card.
 - Browser measurements confirmed the desktop customization panel and Reviews card share the same bottom edge; mobile remains stacked without horizontal overflow.
 - No production deployment or database migration was attempted.
 
-## Session 41 - 2026-12-31
+## Session 44 — 2026-12-31
+
+### Main Objective
+
+Implement and verify guest checkout against the existing KV backend without enabling relational mode.
+
+### Changes
+
+- Added the KV guest-order POST route with guest identity/contact/schedule/payment validation, server-priced catalog items, regular-only guest ordering, Pateros-only COD enforcement, proof validation, and guest-reference ownership checks.
+- Added additive guest access/idempotency and durable rate-limit state with service-role-only RPCs. Guest order KV write and tracking/idempotency record are atomic; raw guest tokens are not stored.
+- Added token-protected guest-order retrieval and frontend tracking that uses the guest token stored in session storage. Guest orders cannot be cancelled through the signed-in customer flow.
+- Applied and recorded only `20261231000200` and `20261231000300`. Verified KV table exists and relational `orders` does not; no relational mode was enabled and no bulk migration push was run.
+- User confirmed the connected project is isolated testing and approved synthetic writes. Supabase CLI nevertheless labels the project environment `production`; retain this discrepancy as a future deployment caution.
+- Deployed `make-server-ace761ff` as version 38. Set `EATS_RIA_ENABLE_GUEST_ORDERS=true` on the confirmed project; the frontend still requires `VITE_EATS_RIA_GUEST_CHECKOUT_TESTING=true` to show guest submission.
+- Synthetic Pateros COD submit, token-authorized tracking, idempotent retry, missing/wrong-token rejection, and non-Pateros COD rejection passed. Deleted the synthetic order/access row. Health returned HTTP 200.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Online-payment guest proof, durable rate-limit threshold, browser guest checkout flow, and Admin/Staff proof retrieval remain unverified. Static frontend was not deployed.
+
+## Session 43 — 2026-12-31
+
+### Main Objective
+
+Make the Metrobank, MariBank, and Cash on Delivery payment choices more compact in checkout.
+
+### Changes
+
+- Grouped all payment-method choices, including GCash, into compact responsive cards with a visible selected state.
+- Kept payment instructions, QR details, and proof upload as separate checkout sections; payment eligibility and submission behavior are unchanged.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser confirmed four cards fit in one desktop row. At 390px, cards stack in one column without horizontal overflow.
+- No backend, migration, or deployment changes were made.
+
+## Session 42 — 2026-12-31
+
+### Main Objective
+
+Correct checkout COD availability for Pateros and let Admins manage payment-method QR Ph images for customer checkout.
+
+### Changes
+
+- Checkout now shows COD only for regular delivery orders to Pateros when the COD and Pateros delivery settings are enabled. The server validates both `deliveryCity` and the final city segment of the composed address in KV and relational routes; Cash on Pickup and Rush COD remain unavailable.
+- Added per-method QR image upload/removal for GCash, Metrobank, and MariBank. Admin-only Edge Function routes validate image MIME/signature and 2 MB size, store images in the public-read `payment-qr-codes` bucket, and persist paths in KV or relational business settings.
+- Customer checkout now loads public business settings and renders the QR image for the selected online payment method.
+- Added `20261231000000_create_payment_qr_bucket.sql`; it creates the bucket and optional relational business-settings columns. The migration and updated Edge Function/frontend were not deployed.
+- Updated the relational API test payload for Pateros COD and added a negative Taguig COD case.
+
+### Verification
+
+- `npm run typecheck`: passed.
+- `npm run build`: passed; the existing >500 kB chunk warning remains.
+- `git diff --check`: passed.
+- Browser check confirmed COD appears for Pateros, disappears when the city changes to Taguig, and the customer payment page shows QR Ph container/no-image copy.
+- Deno CLI was unavailable. Authenticated Admin QR upload/removal, live storage rendering, and COD order submission were not end-to-end tested. Production remains at Edge Function v35; no migration or deployment was attempted.
+
+## Session 41 — 2026-12-31
 
 ### Main Objective
 

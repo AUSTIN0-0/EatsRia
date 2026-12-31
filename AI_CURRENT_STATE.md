@@ -4,7 +4,7 @@ Last verified: 2026-12-31
 
 ## Current Development Phase
 
-BACKEND DEPLOYED — reference-image and product-media routes are deployed in production Edge Function v35, and their Storage buckets are present. Authenticated end-to-end customer/staff testing and frontend publishing remain outstanding.
+KV GUEST CHECKOUT IMPLEMENTED — Backend routes, additive KV metadata migrations, and token-protected tracking are deployed to the connected Supabase project. Synthetic checkout/tracking/retry/policy tests passed and the synthetic order was removed. The user confirmed the project is isolated testing, although the Supabase CLI labels its environment `production`; no static frontend deployment was made and the test frontend flag must be set to enable guest checkout UI.
 
 ## Latest Completed Features
 
@@ -21,6 +21,14 @@ BACKEND DEPLOYED — reference-image and product-media routes are deployed in pr
 - COMPLETED: Staff navigation restricted to product/category and order/payment modules.
 - COMPLETED: Staff catalog and category save workflows.
 - COMPLETED: KV Staff/Admin payment-confirmation backend route.
+- SOURCE UPDATED: Checkout shows COD only for eligible regular delivery orders to Pateros; KV and relational order routes validate the selected city, composed address, and business availability settings. Cash on Pickup and Rush COD remain unavailable.
+- SOURCE UPDATED: Admin Settings can upload/remove separate GCash, Metrobank, and MariBank QR Ph images. Authenticated Admin routes validate image type/signature and 2 MB limit, save images in the new public-read bucket, and expose paths to customer checkout.
+- VERIFIED: Checkout payment methods display as compact responsive cards; all four fit in one desktop row and stack on a 390px viewport without horizontal overflow.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed. Local browser verification showed COD for Pateros and hid it after changing city to Taguig; checkout displayed each online method’s QR container and the no-image state.
+- VERIFIED: The connected database has `kv_store_ace761ff` and no relational `orders` table. Applied and recorded only the new KV guest-order migrations `20261231000200` and `20261231000300`; did not run `db push` or enable relational mode.
+- VERIFIED: Guest checkout backend deployed to Edge Function v38; `/health` returned HTTP 200 and `/guest/orders` returned HTTP 503 before the explicit test-only backend flag was enabled.
+- VERIFIED: With `EATS_RIA_ENABLE_GUEST_ORDERS=true`, a synthetic Pateros COD order returned HTTP 201, token-protected tracking returned HTTP 200, same-request retry returned the same order with HTTP 200, invalid tracking tokens returned 401/404, and non-Pateros COD returned HTTP 400. Deleted both synthetic order and guest access row afterward.
+- VERIFIED: `npm run typecheck`, `npm run build`, and `git diff --check` passed after frontend tracking changes. Existing >500 kB Vite chunk warning remains.
 - COMPLETED: Separate Staff profile identity and Staff Account Settings UI.
 - COMPLETED: Staff profile/password update workflow implementation.
 - COMPLETED: Product catalog category filters, compact image/title cards, and a product edit dialog.
@@ -83,7 +91,7 @@ BACKEND DEPLOYED — reference-image and product-media routes are deployed in pr
 
 ## Currently Being Developed
 
-The static frontend changes remain local. The connected production Edge Function is deployed at version 35. The public `product-media` and private `order-reference-images` buckets are present. Production uses KV; the relational schema is absent, so the relational product-media metadata migration and unrelated historical migrations were not applied.
+The static frontend changes remain local. The connected production Edge Function is deployed at version 35. The public `product-media` and private `order-reference-images` buckets are present. Production uses KV; the relational schema is absent, so the relational product-media metadata migration and unrelated historical migrations were not applied. The new payment QR bucket migration is also unapplied.
 
 ## Incomplete or Unverified Features
 
@@ -105,6 +113,8 @@ The static frontend changes remain local. The connected production Edge Function
 - NEEDS VERIFICATION: deployed KV confirmation route.
 - NEEDS VERIFICATION: product/category persistence for Staff.
 - NEEDS VERIFICATION: live payment verification by Staff.
+- NEEDS LIVE TEST/DEPLOY: Payment QR uploads and checkout rendering require applying `20261231000000_create_payment_qr_bucket.sql` and deploying the matching Edge Function/frontend. No deployment or authenticated upload was attempted.
+- NEEDS LIVE TEST/DEPLOY: COD Pateros delivery support is source-only; production still runs Edge Function v35, which rejects COD/COP. Verify against an approved isolated backend before any deployment.
 - NEEDS VERIFICATION: Staff browser use of category filtering, product editing, and save/remove actions.
 - NEEDS LIVE TEST: Verify Staff/Admin product-media uploads and customer image/video rendering; the public bucket and Edge Function routes are deployed, while optional relational metadata is not installed because production uses KV.
 - NEEDS LIVE TEST: With approved customer/guest and Staff accounts, verify reference-image upload, replacement/removal, cart/order persistence, invalid/oversized file rejection, ownership checks, and Staff/Admin signed-image access. The unauthenticated upload request now reaches the deployed route and returns 401 as expected.
@@ -172,12 +182,12 @@ The connected production database has the KV table but no relational `products`,
 - Staff management and audit routes are present in the KV backend. Relational staff support should not be assumed complete.
 - CSV and printable reporting UI source exists, but browser verification was not performed.
 - The historical “typecheck/build/health/browser loaded” results are baseline evidence only, not a live current-state check.
-- Guest order routes/migrations are present, and the public chatbot explicitly says secure guest checkout still needs isolated verification.
+- Guest checkout's KV API and token-tracking route are deployed and synthetically verified in Session 44. Guest payment-proof upload, durable rate-limit threshold, and the test-flag browser flow still need verification.
 
 ## Tasks Addressed Next
 
-1. Confirm live Edge Function deployment and `/health`.
-2. Confirm live migrations and active data backend.
-3. Verify authentication and role redirects.
-4. Run isolated relational tests in a separate testing project.
-5. Run browser smoke tests for storefront, admin, staff, and mobile layouts.
+1. Reconfirm the intended Supabase target before any remote operation: the user describes `pvdkydzahahzqtdlpvoc` as isolated testing, but the CLI currently labels it `production`.
+2. Verify guest checkout from the local frontend with `VITE_EATS_RIA_GUEST_CHECKOUT_TESTING=true`; do not deploy the static frontend without explicit approval.
+3. Test an online-payment guest order with synthetic payment proof and verify the Staff/Admin private proof-view path.
+4. Exercise durable guest checkout rate limiting and clarify expired guest tracking behavior.
+5. Continue browser smoke tests for storefront, admin, staff, and mobile layouts.
