@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react"
 import { Order, OrderStatus, PaymentStatus } from "../../types"
-import { orderDateTimeLabel, safeProductImage, sanitizeContact } from "../../utils/helpers"
+import {
+  orderDateTimeLabel,
+  paymentMethodLabel,
+  safeProductImage,
+  sanitizeContact,
+} from "../../utils/helpers"
 import { Button, Icon } from "../../components/ui"
 import { apiRequest } from "../../lib/backend"
 import { OrderConversation } from "../../components/OrderConversation"
+import { RefundSupportPanel } from "./RefundSupportPanel"
 
 import type { AdminCtx } from "../useAdminDashboard"
 
@@ -12,12 +18,11 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
   const [referenceImageError, setReferenceImageError] = useState("")
   const [paymentProofUrls, setPaymentProofUrls] = useState<Record<string, string>>({})
   const [paymentProofErrors, setPaymentProofErrors] = useState<Record<string, string>>({})
-  const [refundReason, setRefundReason] = useState("")
-  const [refundError, setRefundError] = useState("")
-  const [refundSaving, setRefundSaving] = useState(false)
+  const [refundPanelOpen, setRefundPanelOpen] = useState(false)
   const [balanceVerifying, setBalanceVerifying] = useState(false)
   const {
     adminOrderError,
+    confirmCodCollection,
     confirmPendingOrder,
     filteredOrders,
     isAwaitingApproval,
@@ -42,6 +47,10 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
     workspaceRole,
   } = d
   const isStaff = workspaceRole === "STAFF"
+
+  useEffect(() => {
+    setRefundPanelOpen(false)
+  }, [selectedOrder?.id])
 
   useEffect(() => {
     const order = selectedOrder
@@ -124,14 +133,6 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
     ["OUT FOR DELIVERY", "COMPLETED"].includes(statusAction.status) &&
     selectedOrder?.paymentMethod !== "COD/COP" &&
     selectedOrder?.paymentStatus !== "PAID"
-  const verifiedRefundAmount = selectedOrder
-    ? Math.min(
-        Number(selectedOrder.total || 0),
-        Number(selectedOrder.verifiedDownpayment || 0) +
-          Number(selectedOrder.verifiedBalancePayment || 0) ||
-          (selectedOrder.paymentStatus === "PAID" ? Number(selectedOrder.total) : 0),
-      )
-    : 0
   const displayedRemainingBalance = selectedOrder
     ? selectedOrder.remainingBalance ??
       (selectedOrder.paymentStatus === "PAID"
@@ -144,6 +145,26 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
             )
           : null)
     : null
+  const codCollectionStatuses = selectedOrder?.fulfillment === "Delivery"
+    ? ["OUT FOR DELIVERY", "COMPLETED"]
+    : ["READY FOR PICKUP / DELIVERY", "COMPLETED"]
+  const codRemainingBalance = selectedOrder
+    ? Number(
+        selectedOrder.remainingBalance ??
+          (selectedOrder.paymentStatus === "PAID"
+            ? 0
+            : Math.max(
+                0,
+                Number(selectedOrder.total || 0) -
+                  Number(selectedOrder.verifiedDownpayment || 0),
+              )),
+      )
+    : 0
+  const canConfirmCodCollection =
+    selectedOrder?.paymentMethod === "COD/COP" &&
+    selectedOrder.paymentStatus === "COD/COP" &&
+    codRemainingBalance > 0 &&
+    codCollectionStatuses.includes(selectedOrder.status)
   const canCancelOrder = selectedOrder
     ? [
         "PENDING PAYMENT VERIFICATION",
@@ -153,58 +174,6 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
         "READY FOR PICKUP / DELIVERY",
       ].includes(selectedOrder.status)
     : false
-  const requestRefund = async () => {
-    if (!selectedOrder || !orderEndpoint || !refundReason.trim() || refundSaving) return
-    setRefundSaving(true)
-    setRefundError("")
-    try {
-      const result = await apiRequest<{ order: Order }>(`${orderEndpoint}/refund-request`, {
-        method: "POST",
-        body: JSON.stringify({ reason: refundReason.trim() }),
-      })
-      updateSelectedOrder(result.order)
-      setRefundReason("")
-    } catch (error) {
-      setRefundError(error instanceof Error ? error.message : "Refund request could not be sent.")
-    } finally {
-      setRefundSaving(false)
-    }
-  }
-  const decideRefund = async (decision: "APPROVE" | "REJECT") => {
-    if (!selectedOrder || !orderEndpoint || refundSaving) return
-    setRefundSaving(true)
-    setRefundError("")
-    try {
-      const result = await apiRequest<{ order: Order }>(`${orderEndpoint}/refund-decision`, {
-        method: "POST",
-        body: JSON.stringify({
-          decision,
-          ...(decision === "REJECT" ? { reason: refundReason.trim() } : {}),
-        }),
-      })
-      updateSelectedOrder(result.order)
-      setRefundReason("")
-    } catch (error) {
-      setRefundError(error instanceof Error ? error.message : "Refund decision could not be saved.")
-    } finally {
-      setRefundSaving(false)
-    }
-  }
-  const markRefundSent = async () => {
-    if (!selectedOrder || !orderEndpoint || refundSaving) return
-    setRefundSaving(true)
-    setRefundError("")
-    try {
-      const result = await apiRequest<{ order: Order }>(`${orderEndpoint}/refund-sent`, {
-        method: "POST",
-      })
-      updateSelectedOrder(result.order)
-    } catch (error) {
-      setRefundError(error instanceof Error ? error.message : "Refund could not be marked sent.")
-    } finally {
-      setRefundSaving(false)
-    }
-  }
   const verifyBalancePayment = async () => {
     if (!selectedOrder || !orderEndpoint || updatingOrderId || balanceVerifying) return
     setBalanceVerifying(true)
@@ -501,19 +470,18 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
                 <p>No downpayment required. Review order details, then approve.</p>
               ) : (
                 <label>
-                  Verified downpayment amount (₱)
+                  Verified payment amount (₱)
                   <input
                     type="number"
-                    min={Math.ceil(selectedOrder.total * 10) / 100}
-                    max={selectedOrder.total}
+                    min="0.01"
                     step="0.01"
                     value={verifiedDepositInput}
                     onChange={(event) => setVerifiedDepositInput(event.target.value)}
-                    placeholder={`Required minimum ₱${(Math.ceil(selectedOrder.total * 10) / 100).toLocaleString()}`}
+                    placeholder="Enter the amount received"
                     disabled={Boolean(updatingOrderId) || selectedOrder.isHistorical}
                   />
                   <small>
-                    Only enter an amount you actually verified received. A proof file must exist.
+                    Enter the amount actually received. Any positive amount is accepted; overpayment is recorded.
                   </small>
                 </label>
               )}
@@ -532,8 +500,11 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
               <div className="admin-payment-proof">
                 <strong>Remaining balance verification</strong>
                 <p>
-                  Verify ₱{Number(selectedOrder.balancePaymentAmount || 0).toLocaleString()} against
-                  the receipt before marking the order fully paid.
+                  Verify ₱{Number(selectedOrder.balancePaymentAmount || 0).toLocaleString()} via{" "}
+                  {paymentMethodLabel(
+                    selectedOrder.balancePaymentMethod || selectedOrder.paymentMethod,
+                  )}{" "}
+                  against the receipt before marking the order fully paid.
                 </p>
                 <Button
                   disabled={balanceVerifying || Boolean(updatingOrderId)}
@@ -543,18 +514,23 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
                 </Button>
               </div>
             )}
-          {selectedOrder.approvedAt && (
-            <p>
-              Approved · Verified downpayment: ₱
-              {(selectedOrder.verifiedDownpayment || 0).toLocaleString()}
-              {" · "}Remaining balance:{" "}
-              {displayedRemainingBalance === null
-                ? "Not recorded"
-                : `₱${Number(displayedRemainingBalance).toLocaleString()}`}
-            </p>
-          )}
           <div className="admin-payment-proof">
             <strong>Payment receipts</strong>
+              {selectedOrder.approvedAt && (
+                <div className="order-payment-summary">
+                  <strong>Payment summary</strong>
+                  <p>
+                    Approved · Verified downpayment: ₱
+                    {(selectedOrder.verifiedDownpayment || 0).toLocaleString()}
+                    {" · "}Remaining balance:{" "}
+                    {displayedRemainingBalance === null
+                      ? "Not recorded"
+                      : `₱${Number(displayedRemainingBalance).toLocaleString()}`}
+                    {Number(selectedOrder.overpayment || 0) > 0 &&
+                      ` · Overpayment: ₱${Number(selectedOrder.overpayment).toLocaleString()}`}
+                  </p>
+                </div>
+              )}
             {selectedOrder.isHistorical ? (
               <span>Archived proof access is not enabled.</span>
             ) : (
@@ -562,12 +538,16 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
                 {[
                   {
                     key: "downpayment",
-                    label: "Downpayment receipt",
+                    label: `Downpayment receipt · ${paymentMethodLabel(
+                      selectedOrder.paymentMethod,
+                    )}`,
                     path: selectedOrder.paymentProofPath,
                   },
                   {
                     key: "balance",
-                    label: "Balance payment receipt",
+                    label: `Balance payment receipt · ${paymentMethodLabel(
+                      selectedOrder.balancePaymentMethod || selectedOrder.paymentMethod,
+                    )}`,
                     path: selectedOrder.balancePaymentProofPath,
                   },
                 ].map((proof) => (
@@ -609,111 +589,56 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
           </div>
           {!selectedOrder.isHistorical && (
             <>
-              {statusAction && (
+              {(statusAction || canConfirmCodCollection) && (
                 <div className="admin-order-stage-actions">
-                  <Button
-                    disabled={Boolean(updatingOrderId) || statusActionBlockedByPayment}
-                    onClick={() =>
-                      void persistOrderState(
-                        selectedOrder,
-                        { status: statusAction.status },
-                        statusAction.label === "Preparing"
-                          ? "Customer notified that baking has started."
-                          : statusAction.label === "For delivery"
-                            ? "Customer notified that the order is on the way."
-                            : statusAction.label === "Completed"
-                              ? "Customer notified that the order was handed over."
-                              : "Customer notified that the order is ready.",
-                      )
-                    }
-                  >
-                    {statusAction.label}
-                  </Button>
+                  {statusAction && (
+                    <label>
+                      Update order status
+                      <select
+                        value={selectedOrder.status}
+                        disabled={
+                          Boolean(updatingOrderId) || statusActionBlockedByPayment
+                        }
+                        onChange={(event) => {
+                          if (event.target.value !== statusAction.status) return
+                          void persistOrderState(
+                            selectedOrder,
+                            { status: statusAction.status },
+                            statusAction.label === "Preparing"
+                              ? "Customer notified that baking has started."
+                              : statusAction.label === "For delivery"
+                                ? "Customer notified that the order is on the way."
+                                : statusAction.label === "Completed"
+                                  ? "Customer notified that the order was handed over."
+                                  : "Customer notified that the order is ready.",
+                          )
+                        }}
+                      >
+                        <option value={selectedOrder.status}>
+                          Current: {selectedOrder.status}
+                        </option>
+                        <option value={statusAction.status}>
+                          Next: {statusAction.label}
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                  {canConfirmCodCollection && (
+                    <Button
+                      variant="secondary"
+                      disabled={Boolean(updatingOrderId)}
+                      onClick={() => void confirmCodCollection(selectedOrder)}
+                    >
+                      {updatingOrderId === selectedOrder.id
+                        ? "Confirming cash…"
+                        : "Confirm COD/COP cash received"}
+                    </Button>
+                  )}
                   {statusActionBlockedByPayment && (
                     <small>Verify the remaining online payment before delivery or completion.</small>
                   )}
                 </div>
               )}
-              <div className="admin-refund-panel">
-                <strong>Refund</strong>
-                {selectedOrder.refundRequest && (
-                  <p>
-                    {selectedOrder.refundRequest.status} · ₱
-                    {Number(selectedOrder.refundRequest.amount).toLocaleString()} ·{" "}
-                    {selectedOrder.refundRequest.reason}
-                    {selectedOrder.refundRequest.decisionReason &&
-                      ` · ${selectedOrder.refundRequest.decisionReason}`}
-                  </p>
-                )}
-                {(isStaff && (!selectedOrder.refundRequest ||
-                  selectedOrder.refundRequest.status === "REJECTED") &&
-                  verifiedRefundAmount > 0 && (
-                    <>
-                      <label>
-                        Refund reason
-                        <textarea
-                          rows={2}
-                          maxLength={500}
-                          value={refundReason}
-                          onChange={(event) => setRefundReason(event.target.value)}
-                          placeholder="Explain why this order needs a refund"
-                        />
-                      </label>
-                      <Button
-                        variant="secondary"
-                        disabled={refundSaving || !refundReason.trim()}
-                        onClick={() => void requestRefund()}
-                      >
-                        {refundSaving ? "Submitting…" : "Request refund"}
-                      </Button>
-                    </>
-                  ))}
-                {selectedOrder.refundRequest?.status === "PENDING" && (
-                  isStaff ? (
-                    <span>Awaiting Admin approval.</span>
-                  ) : (
-                    <>
-                      <label>
-                        Rejection reason (required only when rejecting)
-                        <textarea
-                          rows={2}
-                          maxLength={500}
-                          value={refundReason}
-                          onChange={(event) => setRefundReason(event.target.value)}
-                        />
-                      </label>
-                      <div>
-                        <Button
-                          disabled={refundSaving}
-                          onClick={() => void decideRefund("APPROVE")}
-                        >
-                          Approve refund
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          disabled={refundSaving || !refundReason.trim()}
-                          onClick={() => void decideRefund("REJECT")}
-                        >
-                          Reject refund
-                        </Button>
-                      </div>
-                    </>
-                  )
-                )}
-                {selectedOrder.refundRequest?.status === "APPROVED" &&
-                  (isStaff ? (
-                    <Button
-                      variant="secondary"
-                      disabled={refundSaving}
-                      onClick={() => void markRefundSent()}
-                    >
-                      {refundSaving ? "Saving…" : "Refund sent"}
-                    </Button>
-                  ) : (
-                    <span>Waiting for Staff to confirm the refund was sent.</span>
-                  ))}
-                {refundError && <p className="admin-form-error" role="alert">{refundError}</p>}
-              </div>
               <OrderConversation order={selectedOrder} viewerRole={workspaceRole} />
             </>
           )}
@@ -790,6 +715,19 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
             >
               Cancel order
             </Button>}
+            {!selectedOrder.isHistorical && (
+              <button
+                type="button"
+                className="btn btn-secondary admin-refund-toggle"
+                aria-expanded={refundPanelOpen}
+                aria-controls="admin-refund-panel"
+                onClick={() => {
+                  setRefundPanelOpen((open) => !open)
+                }}
+              >
+                {refundPanelOpen ? "Hide refund" : "Refund"}
+              </button>
+            )}
             {!isStaff && (
               <Button
                 variant="ghost"
@@ -803,6 +741,13 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
               </Button>
             )}
           </div>
+          {refundPanelOpen && !selectedOrder.isHistorical && (
+            <RefundSupportPanel
+              order={selectedOrder}
+              viewerRole={workspaceRole}
+              onOrderUpdate={updateSelectedOrder}
+            />
+          )}
         </section>
       )}
     </div>

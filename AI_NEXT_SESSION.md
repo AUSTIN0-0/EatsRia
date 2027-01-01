@@ -1,5 +1,165 @@
 # EATS Ria Next-Session Handoff
 
+## Latest Session — 2027-01-01 (Session 76)
+
+- Notification cards now override the shared header circular-button shape, keeping a 10px card radius with no transform or box shadow. Hover/focus uses the card pink background and inset rose focus outline.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains.
+- Browser hover verification remains pending. No notification was selected and nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 75)
+
+- Removed the verified-payment upper limit. Staff/Admin can enter any finite amount of at least ₱0.01; the entered amount is saved as verified payment, remaining balance is zeroed, and excess is stored/displayed as overpayment.
+- Typecheck/build/diff checks and targeted Edge Function parser validation passed. Deployed `make-server-ace761ff` v44 after explicit approval; health returned HTTP 200.
+- Authenticated live confirmation/overpayment persistence remains untested. No real order/payment was changed.
+
+## Latest Session — 2027-01-01 (Session 74)
+
+- Fixed the authenticated checkout 500 in local source: the `POST /orders` create route was running transition validation against an undefined `existing` record when the client supplied its initial status. The transition guard remains on update routes.
+- Typecheck, build, diff check, and targeted parser/route-scope validation passed. Browser resource timing confirmed the authenticated `/orders` request returned HTTP 500 before the fix.
+- The Edge Function fix has not been deployed; Deno and the Supabase CLI are unavailable. Do not retry checkout or deploy until the target is confirmed and deployment is explicitly approved. The remote order persistence state is unknown.
+
+## Latest Session — 2027-01-01 (Session 73)
+
+- Replaced the Staff/Admin Orders next-stage button with a dropdown showing the current status and only the next valid status. Server-enforced sequence, customer notification, and payment gate remain unchanged.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains. Browser inspection of an `OUT FOR DELIVERY` order showed `Completed` as its next option. No status was changed or deployed.
+
+## Latest Session — 2027-01-01 (Session 72)
+
+- Added a courier tracking/details URL input to the Staff/Admin conversation composer only while an order is `OUT FOR DELIVERY`. It can be sent with a message or by itself; customer-visible link rendering and server HTTPS validation use the existing workflow.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains.
+- Browser inspection confirmed the field on an `OUT FOR DELIVERY` order. No message/link was sent; verify submission only in an approved isolated test environment. Nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 71)
+
+- Staff/Admin downpayment receipts now show the order's payment method beside the receipt heading, matching the balance receipt label.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains. Browser inspection confirmed the GCash label. No payment data changed and nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 70)
+
+- Updated the customer order tracker to show seven steps in one row on wide screens, four columns at narrower widths, and two columns on very narrow screens with the final step centered.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains.
+- Browser visual verification remains outstanding: the open local page was Admin Orders and did not render the tracker. No order data changed and nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 69)
+
+- Replaced the plain “receipt submitted and awaiting verification” sentence with a status card showing submitted amount, chosen payment method, receipt filename, and pending Staff verification.
+- Clarified that the balance remains due until the payment is verified; no approval is implied.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. Browser page inspection confirmed the data and copy; no order/payment data was changed and nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 68)
+
+- Fixed the balance-proof 400 by deploying the matching `make-server-ace761ff` update. Deployed v42 is ACTIVE according to `supabase functions list`; it accepts and persists the selected balance payment method.
+- Deployment was explicitly approved and changed only the Edge Function. No migration or order-data update was performed. The customer's earlier proof was not resubmitted by the agent.
+- Deno/integration tests and authenticated submission were not run; Deno is unavailable and no approved test credentials were provided. Relational parity is absent; static frontend release remains unconfirmed.
+- The customer can retry the proof submission now; Staff/Admin must still verify that the receipt reflects an actual payment.
+
+## Latest Session — 2027-01-01 (Session 67)
+
+- Replaced the native balance-receipt file-picker presentation with a visible **Choose receipt image** button, upload icon, selected filename status, and a clear replace action after choosing a file. Receipt type/size validation and submission behavior are unchanged.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains. Browser inspection confirmed the explicit button and “No receipt selected” state.
+- No receipt was selected or submitted and nothing was deployed.
+
+## Latest Session — 2027-01-01 (Session 66)
+
+- Added GCash, Metrobank, and MariBank radio cards to the customer remaining-online-balance panel. Selecting a method switches the QR; changing methods after attaching a receipt clears that receipt so it cannot be submitted for the wrong method.
+- Balance submissions now persist the selected method, include it in customer activity, and show it in Staff/Admin verification and payment history. Legacy clients without the new field default to the original order method. COD/COP remains cash-only.
+- Typecheck, build, diff checks, and Edge Function/test TypeScript syntax parsing passed. Browser verification switched through all three methods and confirmed each configured QR loaded; no horizontal overflow at 360 px and 1,265 px.
+- Deno and isolated integration tests remain unrun; no proof was submitted and nothing was deployed. Edge Function v41 remains the deployed baseline; relational parity is absent.
+- Next: validate the method field and Staff/Admin review in an approved isolated integration environment, then deploy only with explicit approval.
+
+## Latest Session — 2027-01-01 (Session 65)
+
+- Online checkout continues to request a 10% downpayment, but Staff/Admin verification now accepts any positive amount (minimum ₱0.01) up to the order total. Partial approval records the remaining balance and sends the customer an Order Tracking activity.
+- Customer online-balance UI identifies the original payment method; COD/COP shows cash due without QR or receipt upload, with Staff/Admin cash confirmation restricted to handoff-eligible statuses. Checkout and chatbot guidance now explain partial balances.
+- `npm run typecheck` and `npm run build` passed; TypeScript syntax parsing passed for changed Edge Function and test files. Existing GCash customer tracking browser checks at 360 px and 1,265 px showed the original method only and no horizontal overflow.
+- Deno and the updated isolated payment-approval integration script were not run; no approved test environment/credentials were supplied. These changes are local KV source only, relational parity is absent, and nothing was deployed.
+- Next: run the integration script only against an explicitly approved isolated project, verify authenticated Staff/Admin and customer flows there, and do not deploy without approval.
+
+## Latest Session — 2027-01-01 (Session 64)
+
+- Repositioned the payment summary inside the Payment receipts container, directly below its heading and above the receipt images.
+- Browser checks at 360 px and 1,265 px confirmed the summary is inside the receipt container, follows the heading immediately, and causes no horizontal overflow.
+- `npm run typecheck` and `npm run build` passed; the existing Vite >500 kB chunk warning remains. No payment data/backend behavior changed and no deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 63)
+
+- Moved the approved/downpayment/remaining-balance summary below payment receipts in Staff/Admin order details and presented it in a highlighted container.
+- Browser checks at 360 px and 1,265 px document widths confirmed the summary appears below receipts and the page has no horizontal overflow.
+- `npm run typecheck` and `npm run build` passed; the existing Vite >500 kB chunk warning remains. No backend/payment data was changed and no deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 62)
+
+- Fixed crowded notification text: cards now show subject/order, message preview, and sender/time in separate rows and override the shared header icon-button size/alignment that had constrained each card.
+- Local browser checks at 360 px and 1,265 px document widths confirmed cards wrap without overlap, the notification list scrolls independently, and the page has no horizontal overflow.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite >500 kB chunk warning remains. No notification was selected and no frontend/backend deployment was attempted. Authenticated notification flows remain unverified.
+
+## Latest Session — 2027-01-01 (Session 61)
+
+- Fixed the shared customer/operations order-notification popover position on narrow screens and constrained its height so the notification list scrolls independently.
+- Browser checks at 360 px and 466 px document widths confirmed the popover remains in the viewport and the page has no horizontal overflow.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing >500 kB chunk warning remains. No notification was selected and no deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 60)
+
+- Removed the separate courier tracking link field from the shared order conversation composer.
+- Existing courier links remain visible in message history. No messaging endpoint, backend validation, or refund behavior changed.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing >500 kB chunk warning remains. Local Admin browser verification confirmed the composer field is absent. No deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 59)
+
+- Fixed the Admin profile menu showing the generic name “Customer” for an ADMIN account with a blank/default profile name; it now displays “Administrator.”
+- This is presentation-only: authentication role, authorization, and persisted profile data are unchanged.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing >500 kB chunk warning remains. Local browser verification confirmed the updated label. No deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 58)
+
+- Added Admin sidebar navigation for Payment Support with a searchable account-linked order queue and refund filter.
+- Reused the existing order conversation for customer questions/replies and extracted the same role-aware refund review panel so Admin approval and Staff payout permissions remain unchanged.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing >500 kB chunk warning remains.
+- Local browser verification confirmed navigation, thread history, refund controls, and no horizontal overflow at a 375 px viewport. No refund was submitted and no frontend/backend deployment was attempted.
+
+## Latest Session — 2027-01-01 (Session 57)
+
+- Added a Refund button beside Cancel order in Staff/Admin order details. It toggles the PAYMENT SUPPORT / Refund review panel, which is hidden until requested and resets when changing orders.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk warning remains.
+- Local Staff browser testing confirmed the button is adjacent to Cancel order and reveals/hides the panel. No refund request was submitted and no frontend deployment was attempted. Authenticated refund API flow remains unverified.
+
+## Latest Session — 2027-01-01 (Session 56)
+
+- Reorganized the Staff/Admin refund panel into a responsive card showing refund status, requested/eligible amount, Staff reason, and Admin decision separately.
+- Fixed refund reason fields to stack cleanly and fill their container; capped the panel at 760 px on desktop and kept it fluid on mobile.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk warning remains.
+- Local browser checks at 1280 px and 496 px confirmed the panel fits, the textarea fills its label width, and there is no horizontal overflow. No refund was submitted. Authenticated refund API flow and frontend deployment remain unverified.
+
+## Latest Session — 2027-01-01 (Session 55)
+
+- Reduced the size of refund request/approval/payout buttons in Staff/Admin order details.
+- Made missing refund-reason validation visible instead of silently leaving the request inactive, and surfaced when an order cannot use the account-linked refund workflow.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk warning remains. No backend changes or deployment were made.
+- Local Staff browser check confirmed the Request refund button is compact (107×36 px) and empty-reason validation appears inline. No refund request was submitted. Authenticated refund request, Admin approval/rejection, and Staff payout confirmation still need live testing. Do not deploy without explicit approval.
+
+## Latest Session — 2027-01-01 (Session 54)
+
+- Reworked the Staff/Admin Customer payments panel into searchable, filterable payment history with review/verified/no-receipt filters, summary counts, receipt and balance states, refund details, and navigation to the existing Orders verification workflow.
+- Distinguished pending COD/admin approval from payment verification. No backend, schema, or deployment changes were made.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk warning remains.
+- Browser/responsive rendering and authenticated receipt/navigation behavior were not verified. Next: test the panel at desktop/mobile sizes with approved Staff/Admin accounts and representative payment states. Do not deploy without explicit approval.
+
+## Latest Session — 2027-01-01 (Session 53)
+
+- Improved the notification control with a dedicated message icon, 42px click target, unread styling/count badge, keyboard focus treatment, and horizontal alignment beside the Staff/Admin profile.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; the existing Vite chunk warning remains.
+- Browser/responsive appearance was not verified, and no frontend deployment was attempted. Next: verify the icon and popover at desktop/mobile sizes in the browser before publishing.
+
+## Latest Session — 2027-01-01 (Session 52)
+
+- Added an existing-order selector for signed-in customer tracking; guest tracking keeps order-number/token lookup.
+- Added a profile notification inbox for customers and Staff/Admin. Customers receive staff/system status/payment/refund updates; Staff/Admin receive customer messages, payment-proof submissions, and refund workflow events.
+- Added KV `/notifications` and `/notifications/read` routes with per-account/per-order read cursors. Opening an order conversation marks its current activity read; no schema migration is required.
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed; TypeScript syntax parsing passed for the changed Edge Function files. The existing Vite chunk-size warning remains.
+- With explicit approval, deployed the matching Edge Function to the connected project as v41. Unauthenticated GET `/notifications` and POST `/notifications/read` probes both returned the expected 401, confirming route registration and authentication guards. No database migration was needed.
+- The frontend was not deployed by this action, and Netlify's current release is unconfirmed. No authenticated/live browser test was performed. Next: verify notification authorization and read-cursor behavior with customer/Staff/Admin test accounts, and browser-check selecting/opening orders at desktop/mobile sizes. Reconfirm the target and obtain explicit approval before any further hosted changes; relational mode has no matching routes.
+
 ## Latest Session — 2027-01-01 (Session 51)
 
 - Added an email-style subject shared by the entire order conversation. The first subject-bearing message sets it; subsequent replies retain the same subject.

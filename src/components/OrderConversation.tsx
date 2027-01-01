@@ -30,6 +30,8 @@ export function OrderConversation({
   onOrderUpdateRef.current = onOrderUpdate
 
   const operationsViewer = viewerRole !== "CUSTOMER"
+  const showCourierLinkField =
+    operationsViewer && order.status === "OUT FOR DELIVERY"
   const guestViewer = viewerRole === "CUSTOMER" && Boolean(guestToken)
   const endpoint = operationsViewer
     ? `/admin/orders/${encodeURIComponent(order.userId || "")}/${encodeURIComponent(order.id)}/messages`
@@ -42,6 +44,7 @@ export function OrderConversation({
 
   useEffect(() => {
     let active = true
+    let markedRead = false
     const loadMessages = async () => {
       try {
         const result = await apiRequest<{
@@ -53,6 +56,16 @@ export function OrderConversation({
         setMessages(Array.isArray(result.messages) ? result.messages : [])
         setThreadSubject(result.subject || "")
         if (result.order) onOrderUpdateRef.current?.(result.order)
+        if (!guestViewer && !markedRead) {
+          await apiRequest("/notifications/read", {
+            method: "POST",
+            body: JSON.stringify({
+              orderId: order.id,
+              ...(operationsViewer && order.userId ? { userId: order.userId } : {}),
+            }),
+          })
+          markedRead = true
+        }
         setError("")
       } catch (loadError) {
         if (!active) return
@@ -78,10 +91,15 @@ export function OrderConversation({
     messagesEndRef.current?.scrollIntoView({ block: "end" })
   }, [messages.length])
 
+  useEffect(() => {
+    setCourierTrackingUrl("")
+  }, [order.id, showCourierLinkField])
+
   const sendMessage = async () => {
+    const courierLink = showCourierLinkField ? courierTrackingUrl.trim() : ""
     if (
       sending ||
-      (!text.trim() && !courierTrackingUrl.trim()) ||
+      (!text.trim() && !courierLink) ||
       (!threadSubject && !draftSubject.trim())
     ) {
       return
@@ -94,9 +112,7 @@ export function OrderConversation({
         body: JSON.stringify({
           subject: threadSubject || draftSubject.trim(),
           text: text.trim(),
-          ...(operationsViewer && courierTrackingUrl.trim()
-            ? { courierTrackingUrl: courierTrackingUrl.trim() }
-            : {}),
+          ...(courierLink ? { courierTrackingUrl: courierLink } : {}),
         }),
         ...(requestOptions || {}),
       })
@@ -219,23 +235,28 @@ export function OrderConversation({
             placeholder={operationsViewer ? "Type a question or update here…" : "Type your reply here…"}
           />
         </label>
-        {operationsViewer && (
+        {showCourierLinkField && (
           <label>
-            Courier tracking link (optional)
+            Courier tracking/details link
             <input
               className="order-message-input"
               type="url"
+              maxLength={2048}
               value={courierTrackingUrl}
               onChange={(event) => setCourierTrackingUrl(event.target.value)}
-              placeholder="https://"
+              placeholder="Paste the courier's HTTPS tracking/details link"
             />
+            <small>
+              Add a message or send the link by itself. Customers can open it from this conversation.
+            </small>
           </label>
         )}
         <Button
           disabled={
             sending ||
             loading ||
-            (!text.trim() && !courierTrackingUrl.trim()) ||
+            (!text.trim() &&
+              !(showCourierLinkField && courierTrackingUrl.trim())) ||
             (!threadSubject && !draftSubject.trim())
           }
           onClick={() => void sendMessage()}

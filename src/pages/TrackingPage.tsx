@@ -1,19 +1,32 @@
-import { useEffect, useState } from "react"
-import { Order, OrderStatus } from "../types"
+import { useEffect, useRef, useState } from "react"
+import { OnlinePaymentMethod, Order, OrderStatus } from "../types"
 import { Button, Icon, SectionTitle } from "../components/ui"
-import { paymentSummaryLabel, safeProductImage } from "../utils/helpers"
+import {
+  paymentMethodLabel,
+  paymentSummaryLabel,
+  safeProductImage,
+} from "../utils/helpers"
 import { apiRequest } from "../lib/backend"
 import { paymentQrPublicUrl } from "../lib/paymentQr"
 import { OrderConversation } from "../components/OrderConversation"
 
+const BALANCE_PAYMENT_METHODS: OnlinePaymentMethod[] = ["GCash", "Metrobank", "Maribank"]
+
+const isOnlinePaymentMethod = (method: unknown): method is OnlinePaymentMethod =>
+  BALANCE_PAYMENT_METHODS.some((availableMethod) => availableMethod === method)
+
 export function TrackingPage({
   orders,
   activeOrderId,
+  customerAuthenticated,
   requestCancel,
+  onActiveOrderHandled,
 }: {
   orders: Order[]
   activeOrderId: string | null
+  customerAuthenticated: boolean
   requestCancel: (id: string) => void
+  onActiveOrderHandled: () => void
 }) {
   const [order, setOrder] = useState(activeOrderId || "")
   const [searched, setSearched] = useState(false)
@@ -23,10 +36,12 @@ export function TrackingPage({
   const [trackingLoading, setTrackingLoading] = useState(false)
   const [businessSettings, setBusinessSettings] = useState<Record<string, string | boolean>>({})
   const [paymentSettingsError, setPaymentSettingsError] = useState("")
+  const [balancePaymentMethod, setBalancePaymentMethod] = useState<OnlinePaymentMethod>("GCash")
   const [balancePaymentProofData, setBalancePaymentProofData] = useState("")
   const [balancePaymentProofName, setBalancePaymentProofName] = useState("")
   const [balancePaymentError, setBalancePaymentError] = useState("")
   const [balancePaymentSaving, setBalancePaymentSaving] = useState(false)
+  const balancePaymentFileRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let active = true
     void apiRequest<{ business?: Record<string, string | boolean> }>("/store")
@@ -49,9 +64,9 @@ export function TrackingPage({
       active = false
     }
   }, [])
-  const trackOrder = async () => {
-    if (trackingLoading || !order.trim()) return
-    const orderId = order.trim().toUpperCase()
+  const trackOrder = async (selectedOrderId = order) => {
+    if (trackingLoading || !selectedOrderId.trim()) return
+    const orderId = selectedOrderId.trim().toUpperCase()
     setSearched(true)
     setTrackedOrder(undefined)
     setTrackedGuestToken("")
@@ -66,13 +81,13 @@ export function TrackingPage({
           `/guest/orders/${encodeURIComponent(orderId)}`,
           { headers: { "X-Guest-Order-Token": guestToken } },
         )
-        setTrackedOrder(result.order)
+        showTrackedOrder(result.order)
         setTrackedGuestToken(guestToken)
       } else {
         const localOrder = orders.find(
           (item) => item.id.toUpperCase() === orderId && !item.isGuest,
         )
-        if (localOrder) setTrackedOrder(localOrder)
+        if (localOrder) showTrackedOrder(localOrder)
       }
     } catch (error) {
       setTrackingError(
@@ -81,6 +96,26 @@ export function TrackingPage({
     } finally {
       setTrackingLoading(false)
     }
+  }
+  const showTrackedOrder = (nextOrder: Order) => {
+    setTrackedOrder(nextOrder)
+    const preferredMethod = nextOrder.balancePaymentMethod || nextOrder.paymentMethod
+    setBalancePaymentMethod(
+      isOnlinePaymentMethod(preferredMethod) ? preferredMethod : "GCash",
+    )
+  }
+  useEffect(() => {
+    if (!activeOrderId || !orders.some((item) => item.id === activeOrderId)) return
+    setOrder(activeOrderId)
+    void trackOrder(activeOrderId)
+    onActiveOrderHandled()
+  }, [activeOrderId])
+  const selectOrder = (selectedOrderId: string) => {
+    setOrder(selectedOrderId)
+    setSearched(false)
+    setTrackedOrder(undefined)
+    setTrackingError("")
+    if (selectedOrderId) void trackOrder(selectedOrderId)
   }
   const steps: OrderStatus[] = [
     ...(trackedOrder?.paymentMethod === "COD/COP"
@@ -119,14 +154,23 @@ export function TrackingPage({
     (trackedOrder.balancePaymentStatus === "DUE" ||
       (!trackedOrder.balancePaymentStatus &&
         trackedOrder.paymentStatus === "DOWNPAYMENT VERIFIED"))
+  const codCashDue =
+    trackedOrder?.paymentMethod === "COD/COP" &&
+    trackedOrder.paymentStatus === "COD/COP" &&
+    ![
+      "PENDING PAYMENT VERIFICATION",
+      "PENDING ADMIN CONFIRMATION",
+      "CANCELLED",
+    ].includes(trackedOrder.status) &&
+    remainingBalance > 0
   const balanceProofPending =
     trackedOrder?.balancePaymentStatus === "FOR VERIFICATION"
   const qrPathKey =
-    trackedOrder?.paymentMethod === "GCash"
+    balancePaymentMethod === "GCash"
       ? "gcashQrPath"
-      : trackedOrder?.paymentMethod === "Metrobank"
+      : balancePaymentMethod === "Metrobank"
         ? "metrobankQrPath"
-        : trackedOrder?.paymentMethod === "Maribank"
+        : balancePaymentMethod === "Maribank"
           ? "maribankQrPath"
           : ""
   const balanceQrUrl = paymentQrPublicUrl(
@@ -136,6 +180,19 @@ export function TrackingPage({
     setTrackedOrder((current) =>
       current?.id === updated.id ? { ...current, ...updated } : current,
     )
+  }
+  const selectBalancePaymentMethod = (method: OnlinePaymentMethod) => {
+    if (method === balancePaymentMethod) return
+    const proofWasSelected = Boolean(balancePaymentProofData)
+    setBalancePaymentMethod(method)
+    setBalancePaymentProofData("")
+    setBalancePaymentProofName("")
+    setBalancePaymentError(
+      proofWasSelected
+        ? "Payment method changed. Upload a new receipt for the selected method."
+        : "",
+    )
+    if (balancePaymentFileRef.current) balancePaymentFileRef.current.value = ""
   }
   const submitBalancePayment = async () => {
     if (
@@ -155,6 +212,7 @@ export function TrackingPage({
       const result = await apiRequest<{ order: Order }>(endpoint, {
         method: "POST",
         body: JSON.stringify({
+          balancePaymentMethod,
           paymentProofData: balancePaymentProofData,
           proofName: balancePaymentProofName,
         }),
@@ -180,24 +238,54 @@ export function TrackingPage({
       <SectionTitle
         eyebrow="Your sweets, every step"
         title="Track your order"
-        text="Enter your order number to see the latest progress."
+        text={
+          customerAuthenticated
+            ? "Choose one of your orders to see its latest progress and messages."
+            : "Enter your order number to see the latest progress."
+        }
       />
       <div className="track-search">
-        <label htmlFor="tracking-number">Enter your order/tracking number:</label>
-        <input
-          id="tracking-number"
-          value={order}
-          onChange={(e) => {
-            setOrder(e.target.value)
-            setSearched(false)
-            setTrackedOrder(undefined)
-            setTrackingError("")
-          }}
-          placeholder="Enter Order Number (e.g. EATS-0001)"
-        />
-        <Button onClick={() => void trackOrder()}>
-          {trackingLoading ? "Checking..." : "Track order"}
-        </Button>
+        {customerAuthenticated ? (
+          orders.length ? (
+            <>
+              <label htmlFor="tracking-order-select">Select an order:</label>
+              <select
+                id="tracking-order-select"
+                className="track-order-select"
+                value={order}
+                onChange={(event) => selectOrder(event.target.value)}
+              >
+                <option value="">Choose an order</option>
+                {orders.map((availableOrder) => (
+                  <option key={availableOrder.id} value={availableOrder.id}>
+                    {availableOrder.id} · {availableOrder.status} · ₱
+                    {availableOrder.total.toLocaleString()}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <p className="tracking-no-orders">No orders are available to track yet.</p>
+          )
+        ) : (
+          <>
+            <label htmlFor="tracking-number">Enter your order/tracking number:</label>
+            <input
+              id="tracking-number"
+              value={order}
+              onChange={(e) => {
+                setOrder(e.target.value)
+                setSearched(false)
+                setTrackedOrder(undefined)
+                setTrackingError("")
+              }}
+              placeholder="Enter Order Number (e.g. EATS-0001)"
+            />
+            <Button onClick={() => void trackOrder()}>
+              {trackingLoading ? "Checking..." : "Track order"}
+            </Button>
+          </>
+        )}
       </div>
       {searched && trackedOrder && (
         <div className="order-card">
@@ -286,31 +374,85 @@ export function TrackingPage({
               <strong>₱{trackedOrder.total.toLocaleString()}</strong>
             </div>
           </div>
-          {balanceDue && (
-            <section className="balance-payment-panel">
+          {codCashDue && trackedOrder && (
+            <section className="balance-payment-panel cod-cash-balance-panel" role="status">
               <div>
-                <span>Remaining balance</span>
+                <span>
+                  Cash due {trackedOrder.fulfillment === "Delivery" ? "on delivery" : "at pickup"}
+                </span>
                 <strong>₱{remainingBalance.toLocaleString()}</strong>
                 <small>
-                  Pay the original order total less the downpayment verified by staff.
+                  Pay the remaining amount in cash when your order is handed over.
                 </small>
               </div>
-              {balanceQrUrl ? (
-                <img
-                  src={balanceQrUrl}
-                  alt={`${trackedOrder.paymentMethod} balance payment QR code`}
-                />
-              ) : (
-                <p>
-                  {paymentSettingsError ||
-                    `${trackedOrder.paymentMethod} payment instructions are unavailable.`}
-                </p>
-              )}
-              <label>
-                Upload balance payment receipt (JPG or PNG, up to 2 MB)
+              <p>No GCash, Metrobank, Maribank transfer, or receipt upload is needed for COD/COP. Staff will confirm after receiving the cash.</p>
+            </section>
+          )}
+          {balanceDue && (
+            <section className="balance-payment-panel">
+              <div className="balance-payment-summary">
+                <span>Remaining online balance</span>
+                <strong>₱{remainingBalance.toLocaleString()}</strong>
+                <small>
+                  Choose how to pay this balance. Pay only the amount shown below.
+                </small>
+              </div>
+              <div
+                className="payment-method-options balance-payment-method-options"
+                role="group"
+                aria-label="Payment method for remaining balance"
+              >
+                {BALANCE_PAYMENT_METHODS.map((method) => (
+                  <label
+                    key={method}
+                    className={balancePaymentMethod === method ? "is-selected" : undefined}
+                  >
+                    <input
+                      type="radio"
+                      name="balancePaymentMethod"
+                      value={method}
+                      checked={balancePaymentMethod === method}
+                      onChange={() => selectBalancePaymentMethod(method)}
+                    />
+                    <span>
+                      <strong>{paymentMethodLabel(method)}</strong>
+                      <small>Pay remaining balance</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="payment-qr-panel">
+                <span>QR Ph · {paymentMethodLabel(balancePaymentMethod)}</span>
+                {balanceQrUrl ? (
+                  <img
+                    src={balanceQrUrl}
+                    alt={`${paymentMethodLabel(balancePaymentMethod)} balance payment QR code`}
+                  />
+                ) : (
+                  <p>
+                    {paymentSettingsError ||
+                      `No QR code is available for ${paymentMethodLabel(balancePaymentMethod)}. Choose another method or contact EATS Ria.`}
+                  </p>
+                )}
+              </div>
+              <div className="balance-payment-upload-control">
+                <strong>Upload balance payment receipt</strong>
+                <small>JPG or PNG · up to 2 MB</small>
+                <Button
+                  variant="secondary"
+                  className="balance-payment-file-button"
+                  disabled={balancePaymentSaving}
+                  onClick={() => balancePaymentFileRef.current?.click()}
+                >
+                  <Icon name="upload" />
+                  {balancePaymentProofName ? "Choose a different receipt" : "Choose receipt image"}
+                </Button>
                 <input
+                  ref={balancePaymentFileRef}
                   type="file"
                   accept="image/png,image/jpeg"
+                  aria-label="Choose balance payment receipt image"
+                  hidden
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (!file) return
@@ -344,11 +486,15 @@ export function TrackingPage({
                     reader.readAsDataURL(file)
                   }}
                 />
-              </label>
+                <span className="balance-payment-file-status" role="status">
+                  {balancePaymentProofName
+                    ? `Selected: ${balancePaymentProofName}`
+                    : "No receipt selected"}
+                </span>
+              </div>
               {balancePaymentProofData && (
                 <div className="payment-proof-preview">
                   <img src={balancePaymentProofData} alt="Balance payment receipt preview" />
-                  <span>{balancePaymentProofName}</span>
                 </div>
               )}
               {balancePaymentError && (
@@ -363,9 +509,45 @@ export function TrackingPage({
             </section>
           )}
           {balanceProofPending && (
-            <p className="balance-payment-pending" role="status">
-              Your balance payment receipt was submitted and is awaiting staff verification.
-            </p>
+            <section className="balance-payment-submitted" role="status" aria-live="polite">
+              <div className="balance-payment-submitted-heading">
+                <Icon name="upload" />
+                <div>
+                  <strong>Balance receipt submitted</strong>
+                  <span>Awaiting Staff verification</span>
+                </div>
+              </div>
+              <div className="balance-payment-submitted-summary">
+                <div>
+                  <span>Amount submitted</span>
+                  <strong>
+                    ₱
+                    {Number(
+                      trackedOrder?.balancePaymentAmount ||
+                        trackedOrder?.remainingBalance ||
+                        0,
+                    ).toLocaleString()}
+                  </strong>
+                </div>
+                <div>
+                  <span>Payment method</span>
+                  <strong>
+                    {paymentMethodLabel(
+                      trackedOrder?.balancePaymentMethod ||
+                        trackedOrder?.paymentMethod ||
+                        "GCash",
+                    )}
+                  </strong>
+                </div>
+              </div>
+              <p>
+                Staff will review your receipt. Your balance remains due until the payment is
+                verified.
+              </p>
+              {trackedOrder?.balancePaymentProofName && (
+                <small>Receipt: {trackedOrder.balancePaymentProofName}</small>
+              )}
+            </section>
           )}
           {trackedOrder && (
             <OrderConversation

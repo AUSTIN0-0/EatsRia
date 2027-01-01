@@ -161,13 +161,13 @@ export function Chatbot({
     if (includesAny(text, ["cancel", "change order", "palitan", "baguhin"]))
       return "Order changes and cancellation depend on the current status and preparation stage. Open Purchases or Order Tracking for available actions, or call 09177135623 for help. I cannot change a private order from chat."
     if (includesAny(text, ["confirm", "booked", "verified", "verification"]))
-      return "An order is considered booked only after the required payment is completed and verified by EATS Ria. A submitted proof alone does not mean payment is already verified."
+      return "Online orders are confirmed after Staff/Admin verifies the submitted payment. Any remaining balance appears in Order Tracking and must be paid before dispatch; submitting proof alone does not mean payment is verified. COD/COP orders need Admin approval."
     if (
       includesAny(text, ["deliver", "delivery", "pickup", "pick up", "saan", "coverage", "courier"])
     )
       return replies["How does delivery work?"]
     if (includesAny(text, ["downpayment", "down payment", "10%", "reservation", "reserve"]))
-      return "GCash and bank orders require a non-refundable 10% downpayment; only admin verification confirms the order. COD/COP is exempt from advance downpayment but still requires admin approval."
+      return "Online checkout requests a non-refundable 10% downpayment. Staff verifies the amount paid; any unpaid balance appears in Order Tracking and must be paid before dispatch. COD/COP has no advance payment but needs Admin approval."
     if (includesAny(text, ["pay", "payment", "gcash", "metrobank", "maribank", "cod", "cop"]))
       return replies["What payment methods are available?"]
     if (includesAny(text, ["guest", "without account", "walang account"]))

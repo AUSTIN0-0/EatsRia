@@ -74,12 +74,15 @@ const checkoutPayload = (
   productId: number,
   paymentMethod: "COD/COP" | "GCash",
   proof = "",
+  address = "100 Test Street, Test Barangay, Taguig",
+  deliveryCity = "Taguig",
 ) => ({
   checkoutRequestId: crypto.randomUUID(),
   customerName: "Synthetic Customer",
   contact: "09170000002",
   email: customerEmail,
-  address: "100 Test Street, Test Barangay, Taguig",
+  address,
+  deliveryCity,
   preferredDate: "2030-02-01",
   preferredTime: "11:00",
   items: [{
@@ -179,6 +182,11 @@ try {
     "Admin could bypass downpayment approval.",
   );
   const minimumDeposit = Math.ceil(paid.order.total * 10) / 100;
+  const partialDeposit = Number(Math.max(0.01, minimumDeposit - 0.01).toFixed(2));
+  check(
+    partialDeposit < minimumDeposit,
+    "Synthetic order total is too small to test a positive below-minimum downpayment.",
+  );
   await expectFailure(
     403,
     () => request(
@@ -191,13 +199,105 @@ try {
   const approved = await request(
     `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}/confirm`,
     adminToken,
-    { method: "POST", body: JSON.stringify({ verifiedDownpaymentAmount: minimumDeposit }) },
+    { method: "POST", body: JSON.stringify({ verifiedDownpaymentAmount: partialDeposit }) },
   );
+  const remainingBalance = Number((paid.order.total - partialDeposit).toFixed(2));
   check(
     approved.order.status === "ORDER CONFIRMED" &&
       approved.order.paymentStatus === "DOWNPAYMENT VERIFIED" &&
-      approved.order.verifiedDownpayment >= minimumDeposit,
-    "Admin downpayment approval failed.",
+      approved.order.verifiedDownpayment === partialDeposit &&
+      approved.order.remainingBalance === remainingBalance &&
+      approved.order.balancePaymentStatus === "DUE",
+    "A positive below-minimum partial downpayment was not confirmed with a due balance.",
+  );
+  const conversation = await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}/messages`,
+    adminToken,
+  );
+  check(
+    conversation.messages.some((message: any) =>
+      String(message.text || "").includes(
+        `Remaining balance: ₱${remainingBalance.toLocaleString()}`,
+      )
+    ),
+    "The customer was not sent the remaining-balance amount after a partial downpayment.",
+  );
+  await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}`,
+    adminToken,
+    { method: "PATCH", body: JSON.stringify({ status: "PREPARING" }) },
+  );
+  await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}`,
+    adminToken,
+    { method: "PATCH", body: JSON.stringify({ status: "READY FOR PICKUP / DELIVERY" }) },
+  );
+  await expectFailure(
+    409,
+    () => request(
+      `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}`,
+      adminToken,
+      { method: "PATCH", body: JSON.stringify({ status: "OUT FOR DELIVERY" }) },
+    ),
+    "An order with an unpaid balance was allowed out for delivery.",
+  );
+  await expectFailure(
+    400,
+    () => request(
+      `/orders/${encodeURIComponent(paid.order.id)}/balance-payment`,
+      customerToken,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          balancePaymentMethod: "COD/COP",
+          paymentProofData: png,
+          proofName: "synthetic-invalid-balance-proof.png",
+        }),
+      },
+    ),
+    "A non-online method was accepted for an online balance payment.",
+  );
+  const balanceSubmitted = await request(
+    `/orders/${encodeURIComponent(paid.order.id)}/balance-payment`,
+    customerToken,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        paymentProofData: png,
+        proofName: "synthetic-balance-proof.png",
+      }),
+    },
+  );
+  check(
+    balanceSubmitted.order.balancePaymentStatus === "FOR VERIFICATION" &&
+      balanceSubmitted.order.balancePaymentAmount === remainingBalance,
+    "Customer balance-payment submission failed.",
+  );
+  const balanceConversation = await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}/messages`,
+    adminToken,
+  );
+  check(
+    balanceConversation.messages.some((message: any) =>
+      String(message.text || "").includes("via Metrobank")
+    ),
+    "The selected balance payment method was not included in the customer activity.",
+  );
+  const balanceVerified = await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}/verify-balance-payment`,
+    adminToken,
+    { method: "POST" },
+  );
+  check(
+    balanceVerified.order.paymentStatus === "PAID" &&
+      balanceVerified.order.balancePaymentMethod === "Metrobank" &&
+      balanceVerified.order.remainingBalance === 0,
+    "Staff/Admin balance-payment verification failed.",
+  );
+  await request(
+    `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}`,
+    adminToken,
+    { method: "PATCH", body: JSON.stringify({ status: "OUT FOR DELIVERY" }) },
   );
   const completed = await request(
     `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}`,
@@ -206,9 +306,79 @@ try {
   );
   check(
     completed.order.status === "COMPLETED" &&
-      completed.order.paymentStatus === "DOWNPAYMENT VERIFIED",
-    "Admin order status update after approval failed.",
+      completed.order.paymentStatus === "PAID",
+    "Fully paid order could not be completed.",
   );
+
+  if (store.business?.cod === true && store.business?.paterosDelivery === true) {
+    const cod = await request("/orders", customerToken, {
+      method: "POST",
+      body: JSON.stringify(
+        checkoutPayload(
+          productIds[0],
+          "COD/COP",
+          "",
+          "100 Test Street, Poblacion, Pateros",
+          "Pateros",
+        ),
+      ),
+    });
+    createdOrders.push({ id: cod.order.id, userId: cod.order.userId });
+    const codPath =
+      `/admin/orders/${encodeURIComponent(cod.order.userId)}/${encodeURIComponent(cod.order.id)}`;
+    const codApproved = await request(`${codPath}/confirm`, adminToken, {
+      method: "POST",
+      body: JSON.stringify({ verifiedDownpaymentAmount: 0 }),
+    });
+    check(
+      codApproved.order.paymentStatus === "COD/COP" &&
+        codApproved.order.remainingBalance === cod.order.total,
+      "Approved COD/COP order did not retain its cash-due amount.",
+    );
+    await expectFailure(
+      409,
+      () => request(`${codPath}/confirm-cod-payment`, adminToken, { method: "POST" }),
+      "COD/COP collection was allowed before handoff.",
+    );
+    for (const status of [
+      "PREPARING",
+      "READY FOR PICKUP / DELIVERY",
+      "OUT FOR DELIVERY",
+    ]) {
+      await request(codPath, adminToken, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+    }
+    const cashCollected = await request(
+      `${codPath}/confirm-cod-payment`,
+      adminToken,
+      { method: "POST" },
+    );
+    check(
+      cashCollected.order.paymentStatus === "PAID" &&
+        cashCollected.order.balancePaymentStatus === "PAID" &&
+        cashCollected.order.verifiedBalancePayment === cod.order.total &&
+        cashCollected.order.remainingBalance === 0 &&
+        cashCollected.order.codCollectedAt,
+      "COD/COP cash collection confirmation did not mark the order paid.",
+    );
+    await expectFailure(
+      409,
+      () => request(`${codPath}/confirm-cod-payment`, adminToken, { method: "POST" }),
+      "COD/COP cash collection could be confirmed twice.",
+    );
+    const codConversation = await request(`${codPath}/messages`, adminToken);
+    check(
+      codConversation.messages.some((message: any) =>
+        String(message.text || "").includes("confirmed receipt of") &&
+        String(message.text || "").includes("cash for your COD/COP order")
+      ),
+      "COD/COP cash confirmation did not notify the customer.",
+    );
+  } else {
+    console.log("COD/COP integration check skipped; enable COD and Pateros delivery in the isolated test project to exercise it.");
+  }
 
   const proof = await request(
     `/admin/orders/${encodeURIComponent(paid.order.userId)}/${encodeURIComponent(paid.order.id)}/payment-proof`,

@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from "react"
 import { Page, ProfileSection } from "../types"
+import type { OrderNotification } from "../types"
 import { Icon } from "./ui"
+import { OrderNotifications } from "./OrderNotifications"
 
 export function Header({
   page,
@@ -12,6 +14,7 @@ export function Header({
   customerAuthenticated,
   profileName,
   openProfileSection,
+  onOpenOrder,
   logout,
 }: {
   page: Page
@@ -23,6 +26,7 @@ export function Header({
   customerAuthenticated: boolean
   profileName: string
   openProfileSection: (section: ProfileSection) => void
+  onOpenOrder: (notification: OrderNotification) => void
   logout: () => void
 }) {
   const [mobile, setMobile] = useState(false)
@@ -76,6 +80,7 @@ export function Header({
           ))}
         </nav>
         <div className="header-actions">
+          {customerAuthenticated && <OrderNotifications onOpenOrder={onOpenOrder} />}
           <div className="profile-button-wrap" ref={profileMenuRef}>
             <button
               className="cake-profile-button"

@@ -53,6 +53,12 @@ export function Icon({ name, className = "size-5" }: { name: IconName; className
     chat: (
       <path d="M21 14a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 12V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6Z" />
     ),
+    message: (
+      <>
+        <path d="M4 5.5h16v12H8l-4 3v-15Z" />
+        <path d="M8 10h8M8 13.5h5" />
+      </>
+    ),
     minus: <path d="M5 12h14" />,
     plus: <path d="M12 5v14M5 12h14" />,
     upload: (

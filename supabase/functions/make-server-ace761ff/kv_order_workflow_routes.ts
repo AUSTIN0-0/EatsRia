@@ -12,6 +12,7 @@ const PAYMENT_PROOF_BUCKET = "payment-proofs";
 const GUEST_TOKEN_PATTERN = /^[0-9a-f-]{72}$/i;
 const ORDER_ID_PATTERN = /^EATS-[0-9A-F]{32}$/i;
 const MAX_PAYMENT_PROOF_BYTES = 2 * 1024 * 1024;
+const BALANCE_PAYMENT_METHODS = new Set(["GCash", "Metrobank", "Maribank"]);
 const MAX_ORDER_MESSAGE_LENGTH = 2000;
 const MAX_ORDER_SUBJECT_LENGTH = 120;
 
@@ -23,6 +24,7 @@ const orderWithoutMessages = (order: any) => {
 type RouteDependencies = {
   adminClient: () => any;
   get: (key: string) => Promise<any>;
+  getByPrefix: (prefix: string) => Promise<any[]>;
   set: (key: string, value: any) => Promise<void>;
   sha256: (value: string) => Promise<string>;
   requireUser: (context: any) => Promise<any>;
@@ -57,6 +59,7 @@ export function registerKvOrderWorkflowRoutes(
   {
     adminClient,
     get,
+    getByPrefix,
     set,
     sha256,
     requireUser,
@@ -187,11 +190,123 @@ export function registerKvOrderWorkflowRoutes(
       text,
       courierTrackingUrl,
       existingSubject ? "" : threadSubject,
+      senderRole === "CUSTOMER" ? ["STAFF", "ADMIN"] : ["CUSTOMER"],
     );
     const nextOrder = appendOrderActivity(order, message);
     await set(key, nextOrder);
     return context.json({ messages: nextOrder.messages, subject: threadSubject });
   };
+
+  app.get(`${PREFIX}/notifications`, async (context) => {
+    const auth = await requireUser(context);
+    if ("response" in auth) return auth.response;
+    if (!["CUSTOMER", "STAFF", "ADMIN"].includes(auth.profile.role)) {
+      return context.json({ error: "An authenticated account is required." }, 403);
+    }
+    const customerViewer = auth.profile.role === "CUSTOMER";
+    const [orders, savedCursors] = await Promise.all([
+      getByPrefix(customerViewer ? `order:${auth.user.id}:` : "order:"),
+      getByPrefix(`notification-read:${auth.user.id}:`),
+    ]);
+    const cursorsByOrder = new Map(
+      (Array.isArray(savedCursors) ? savedCursors : []).map((cursor: any) => [
+        String(cursor.orderId || ""),
+        cursor,
+      ]),
+    );
+    const unreadGroups = await Promise.all(
+      (Array.isArray(orders) ? orders : []).map(async (order: any) => {
+        if (!order?.id || (customerViewer && String(order.userId || "") !== auth.user.id)) {
+          return [];
+        }
+        const messages = Array.isArray(order.messages) ? order.messages : [];
+        if (!messages.length) return [];
+        const cursor = cursorsByOrder.get(String(order.id));
+        const cursorIndex = cursor?.activityId
+          ? messages.findIndex((message: any) => message.id === cursor.activityId)
+          : -1;
+        const unreadMessages = cursorIndex >= 0
+          ? messages.slice(cursorIndex + 1)
+          : messages.filter((message: any) =>
+            !cursor?.createdAt ||
+            Date.parse(String(message.createdAt || "")) > Date.parse(cursor.createdAt)
+          );
+        return unreadMessages
+          .filter((message: any) =>
+            customerViewer
+              ? message.senderRole !== "CUSTOMER"
+              : message.senderRole === "CUSTOMER" ||
+                (Array.isArray(message.notificationRoles) &&
+                  message.notificationRoles.includes(auth.profile.role))
+          )
+          .map((message: any) => ({
+            orderId: String(order.id),
+            ...(order.userId ? { userId: String(order.userId) } : {}),
+            customerName: String(order.customerName || "Customer"),
+            senderRole: message.senderRole,
+            senderName: String(message.senderName || message.senderRole || "EATS Ria"),
+            subject: String(message.subject || orderConversationSubject(order)),
+            text: String(message.text || ""),
+            createdAt: String(message.createdAt || ""),
+          }));
+      }),
+    );
+    const notifications = unreadGroups
+      .flat()
+      .sort((left: any, right: any) =>
+        Date.parse(right.createdAt) - Date.parse(left.createdAt)
+      );
+    return context.json({
+      items: notifications.slice(0, 30),
+      unreadCount: notifications.length,
+    });
+  });
+
+  app.post(`${PREFIX}/notifications/read`, async (context) => {
+    const auth = await requireUser(context);
+    if ("response" in auth) return auth.response;
+    const data = await parseBody(context);
+    if (
+      !data ||
+      Object.keys(data).some((field) => !["orderId", "userId"].includes(field))
+    ) {
+      return context.json({ error: "A valid order is required." }, 400);
+    }
+    const orderId = String(data.orderId || "").trim();
+    const orderOwnerId = auth.profile.role === "CUSTOMER"
+      ? auth.user.id
+      : String(data.userId || "").trim();
+    if (
+      !orderId ||
+      orderId.length > 100 ||
+      /[:/\\]/.test(orderId) ||
+      !orderOwnerId ||
+      orderOwnerId.length > 100 ||
+      /[:/\\]/.test(orderOwnerId)
+    ) {
+      return context.json({ error: "A valid order is required." }, 400);
+    }
+    if (auth.profile.role !== "CUSTOMER" &&
+      !["STAFF", "ADMIN"].includes(auth.profile.role)) {
+      return context.json({ error: "Order notifications are not available for this account." }, 403);
+    }
+    const order = await get(`order:${orderOwnerId}:${orderId}`);
+    if (
+      !isOrderRecord(order, orderId) ||
+      (auth.profile.role === "CUSTOMER" &&
+        String(order.userId || "") !== auth.user.id)
+    ) {
+      return context.json({ error: "Order not found." }, 404);
+    }
+    const messages = Array.isArray(order.messages) ? order.messages : [];
+    const latest = messages[messages.length - 1];
+    await set(`notification-read:${auth.user.id}:${orderId}`, {
+      orderId,
+      activityId: String(latest?.id || ""),
+      createdAt: String(latest?.createdAt || new Date().toISOString()),
+    });
+    return context.json({ success: true });
+  });
 
   const submitBalancePayment = async (
     context: any,
@@ -199,13 +314,25 @@ export function registerKvOrderWorkflowRoutes(
     order: any,
     data: any,
   ) => {
-    const allowed = new Set(["paymentProofData", "proofName"]);
+    const allowed = new Set([
+      "balancePaymentMethod",
+      "paymentProofData",
+      "proofName",
+    ]);
     if (
       !data ||
       Object.keys(data).some((field) => !allowed.has(field)) ||
       !String(data.paymentProofData || "")
     ) {
       return context.json({ error: "A valid balance payment proof is required." }, 400);
+    }
+    const balancePaymentMethod = String(
+      data.balancePaymentMethod || order.paymentMethod || "",
+    );
+    if (!BALANCE_PAYMENT_METHODS.has(balancePaymentMethod)) {
+      return context.json({
+        error: "Select GCash, Metrobank, or MariBank for the balance payment.",
+      }, 400);
     }
     if (
       (Array.isArray(order.messages) ? order.messages : []).length >=
@@ -262,6 +389,7 @@ export function registerKvOrderWorkflowRoutes(
     const now = new Date().toISOString();
     const nextOrder = {
       ...order,
+      balancePaymentMethod,
       balancePaymentProofPath: proofPath,
       balancePaymentProofName: String(data.proofName || "Balance payment proof")
         .replace(/[\u0000-\u001f]/g, "").slice(0, 255),
@@ -276,7 +404,10 @@ export function registerKvOrderWorkflowRoutes(
       createOrderActivity(
         "SYSTEM",
         "EATS Ria",
-        `Balance payment proof submitted for ₱${remainingBalance.toLocaleString()}. Waiting for staff verification.`,
+        `Balance payment proof submitted for ₱${remainingBalance.toLocaleString()} via ${balancePaymentMethod}. Waiting for staff verification.`,
+        "",
+        "",
+        ["STAFF", "ADMIN"],
       ),
     );
     await set(key, withActivity);
@@ -452,7 +583,81 @@ export function registerKvOrderWorkflowRoutes(
         createOrderActivity(
           "SYSTEM",
           "EATS Ria",
-          `Staff verified the remaining payment of ₱${amount.toLocaleString()}. Your order is fully paid.`,
+          `Staff verified the remaining payment of ₱${amount.toLocaleString()} via ${order.balancePaymentMethod || order.paymentMethod}. Your order is fully paid.`,
+        ),
+      );
+      await set(key, nextOrder);
+      return context.json({ order: orderWithoutMessages(nextOrder) });
+    },
+  );
+
+  app.post(
+    `${PREFIX}/admin/orders/:userId/:orderId/confirm-cod-payment`,
+    async (context) => {
+      const auth = await requireOperations(context);
+      if ("response" in auth) return auth.response;
+      const userId = String(context.req.param("userId") || "");
+      const orderId = String(context.req.param("orderId") || "");
+      const key = `order:${userId}:${orderId}`;
+      const order = await get(key);
+      if (
+        !isOrderRecord(order, orderId) ||
+        String(order.userId || "") !== userId
+      ) {
+        return context.json({ error: "Order not found." }, 404);
+      }
+      const collectionStatuses = order.fulfillment === "Delivery"
+        ? ["OUT FOR DELIVERY", "COMPLETED"]
+        : ["READY FOR PICKUP / DELIVERY", "COMPLETED"];
+      const remainingBalance = Number(
+        order.remainingBalance ??
+          Math.max(
+            0,
+            Number(order.total || 0) - Number(order.verifiedDownpayment || 0),
+          ),
+      );
+      if (
+        order.paymentMethod !== "COD/COP" ||
+        order.paymentStatus !== "COD/COP" ||
+        !collectionStatuses.includes(String(order.status || "")) ||
+        !Number.isFinite(remainingBalance) ||
+        remainingBalance <= 0 ||
+        ["PENDING", "APPROVED", "REFUNDED"].includes(
+          String(order.refundRequest?.status || ""),
+        )
+      ) {
+        return context.json({
+          error: "This order is not ready for COD/COP cash collection confirmation.",
+        }, 409);
+      }
+      const currentMessages = Array.isArray(order.messages) ? order.messages : [];
+      if (currentMessages.length >= MAX_ORDER_MESSAGES) {
+        return context.json({
+          error: "This order message history is full. Contact an administrator.",
+        }, 409);
+      }
+      const now = new Date().toISOString();
+      const collectedByName = String(auth.profile.fullName || "Staff");
+      const roleLabel = auth.profile.role === "ADMIN" ? "Admin" : "Staff";
+      const nextOrder = appendOrderActivity(
+        {
+          ...order,
+          paymentStatus: "PAID",
+          balancePaymentStatus: "PAID",
+          balancePaymentAmount: remainingBalance,
+          verifiedBalancePayment: remainingBalance,
+          balancePaymentVerifiedAt: now,
+          remainingBalance: 0,
+          codCollectedAt: now,
+          codCollectedByName: collectedByName,
+        },
+        createOrderActivity(
+          auth.profile.role,
+          collectedByName,
+          `${roleLabel} confirmed receipt of ₱${remainingBalance.toLocaleString()} cash for your COD/COP order. The order is fully paid.`,
+          "",
+          "",
+          ["CUSTOMER"],
         ),
       );
       await set(key, nextOrder);
@@ -565,6 +770,9 @@ export function registerKvOrderWorkflowRoutes(
           "SYSTEM",
           "EATS Ria",
           `A refund of ₱${paidAmount.toLocaleString()} was requested and is awaiting Admin approval.`,
+          "",
+          "",
+          ["ADMIN", "CUSTOMER"],
         ),
       );
       await set(key, nextOrder);
@@ -631,6 +839,9 @@ export function registerKvOrderWorkflowRoutes(
           approved
             ? `Admin approved the ₱${Number(order.refundRequest.amount).toLocaleString()} refund. Staff will confirm when it has been sent.`
             : `Admin declined the refund request.${reason ? ` Reason: ${reason}` : ""}`,
+          "",
+          "",
+          ["STAFF", "CUSTOMER"],
         ),
       );
       await set(key, nextOrder);
@@ -688,6 +899,9 @@ export function registerKvOrderWorkflowRoutes(
           "SYSTEM",
           "EATS Ria",
           `The approved refund of ₱${Number(order.refundRequest.amount).toLocaleString()} has been sent.`,
+          "",
+          "",
+          ["CUSTOMER"],
         ),
       );
       await set(key, nextOrder);

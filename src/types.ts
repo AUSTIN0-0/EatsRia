@@ -65,6 +65,8 @@ export type OrderStatus =
   | "COMPLETED"
   | "CANCELLED"
 
+export type OnlinePaymentMethod = "GCash" | "Metrobank" | "Maribank"
+
 export type PaymentStatus =
   | "PENDING"
   | "FOR VERIFICATION"
@@ -81,6 +83,18 @@ export type OrderActivity = {
   text: string
   subject?: string
   courierTrackingUrl?: string
+  createdAt: string
+  notificationRoles?: Array<"ADMIN" | "STAFF" | "CUSTOMER">
+}
+
+export type OrderNotification = {
+  orderId: string
+  userId?: string
+  customerName: string
+  senderRole: OrderActivity["senderRole"]
+  senderName: string
+  subject: string
+  text: string
   createdAt: string
 }
 
@@ -118,6 +132,8 @@ export type Order = {
   paymentStatus: PaymentStatus
   requiredDownpayment?: number
   verifiedDownpayment?: number
+  overpayment?: number
+  balancePaymentMethod?: OnlinePaymentMethod
   remainingBalance?: number
   balancePaymentStatus?: "NOT_REQUIRED" | "DUE" | "FOR VERIFICATION" | "PAID"
   balancePaymentAmount?: number
@@ -126,6 +142,8 @@ export type Order = {
   balancePaymentProofName?: string
   balancePaymentSubmittedAt?: string
   balancePaymentVerifiedAt?: string
+  codCollectedAt?: string
+  codCollectedByName?: string
   messages?: OrderActivity[]
   refundRequest?: OrderRefundRequest
   approvedAt?: string
@@ -224,6 +242,7 @@ export type IconName =
   | "truck"
   | "check"
   | "chat"
+  | "message"
   | "minus"
   | "plus"
   | "upload"

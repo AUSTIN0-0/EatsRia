@@ -281,9 +281,9 @@ export function Checkout({
         </div>
         <div className="checkout-body">
           <div className="downpayment-notice" role="note">
-            💖 Online payments require a non-refundable 10% downpayment, subject to admin
-            verification before an order is confirmed. COD/COP is exempt from advance payment but
-            still needs admin approval.
+            💖 Online checkout requests a non-refundable 10% downpayment, subject to Admin
+            verification. Any unpaid balance appears in Order Tracking and must be paid before
+            dispatch. COD/COP is exempt from advance payment but still needs Admin approval.
           </div>
           {guest && !guestSubmissionEnabled && (
             <div className="guest-checkout-notice" role="status">
@@ -677,7 +677,7 @@ export function Checkout({
                 <b>
                   {data.paymentMethod === "COD/COP"
                     ? "Downpayment: ₱0 (COD/COP exempt)"
-                    : `Required 10% downpayment: ₱${(Math.ceil(total * 10) / 100).toLocaleString()}`}
+                    : `Requested 10% downpayment: ₱${(Math.ceil(total * 10) / 100).toLocaleString()}`}
                 </b>
                 {rushFee > 0 && (
                   <small>Rush service fee: ₱500 (included in validated order total)</small>

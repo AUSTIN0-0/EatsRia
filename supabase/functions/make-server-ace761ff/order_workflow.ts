@@ -1,4 +1,5 @@
 export type OrderActivityRole = "ADMIN" | "STAFF" | "CUSTOMER" | "SYSTEM";
+export type OrderNotificationRole = Exclude<OrderActivityRole, "SYSTEM">;
 
 export type OrderActivity = {
   id: string;
@@ -8,6 +9,7 @@ export type OrderActivity = {
   subject?: string;
   courierTrackingUrl?: string;
   createdAt: string;
+  notificationRoles?: OrderNotificationRole[];
 };
 
 export const MAX_ORDER_MESSAGES = 100;
@@ -26,6 +28,7 @@ export const createOrderActivity = (
   text: string,
   courierTrackingUrl = "",
   subject = "",
+  notificationRoles: OrderNotificationRole[] = [],
 ): OrderActivity => ({
   id: crypto.randomUUID(),
   senderRole,
@@ -34,6 +37,7 @@ export const createOrderActivity = (
   ...(subject ? { subject } : {}),
   ...(courierTrackingUrl ? { courierTrackingUrl } : {}),
   createdAt: new Date().toISOString(),
+  ...(notificationRoles.length ? { notificationRoles } : {}),
 });
 
 export const appendOrderActivity = (order: any, activity: OrderActivity) => ({

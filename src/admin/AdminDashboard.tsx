@@ -8,6 +8,7 @@ import { OrdersSection } from "./sections/OrdersSection"
 import { ProductsSection } from "./sections/ProductsSection"
 import { CategoriesSection } from "./sections/CategoriesSection"
 import { PaymentsSection } from "./sections/PaymentsSection"
+import { PaymentSupportSection } from "./sections/PaymentSupportSection"
 import { ReviewsSection } from "./sections/ReviewsSection"
 import { CustomersSection } from "./sections/CustomersSection"
 import { SettingsSection } from "./sections/SettingsSection"
@@ -21,6 +22,7 @@ import { ReviewDetailModal } from "./modals/ReviewDetailModal"
 import { DeleteReviewModal } from "./modals/DeleteReviewModal"
 import { DeleteCustomerModal } from "./modals/DeleteCustomerModal"
 import { StaffAccountSection } from "./sections/StaffAccountSection"
+import { OrderNotifications } from "../components/OrderNotifications"
 
 export function AdminDashboard(props: AdminDashboardProps) {
   const d = useAdminDashboard(props)
@@ -48,6 +50,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
     profileEmail,
     profilePhoto,
   } = d
+  const accountDisplayName =
+    workspaceRole === "ADMIN" &&
+    (!profileName.trim() || profileName.trim().toLowerCase() === "customer")
+      ? "Administrator"
+      : profileName.trim() || "Staff account"
 
   return (
     <div className={`admin-interface ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -128,6 +135,20 @@ export function AdminDashboard(props: AdminDashboardProps) {
             </div>
           </div>
           <div className="admin-profile-wrap">
+            {!developmentPreview && (
+              <OrderNotifications
+                onOpenOrder={(notification) => {
+                  d.navigateAdmin("Orders")
+                  d.setSelectedOrderId(notification.orderId)
+                  d.setOrderDraft(
+                    props.orders.find((order) => order.id === notification.orderId) || null,
+                  )
+                  d.setVerifiedDepositInput("")
+                  d.setAdminOrderError("")
+                  d.setProfileMenuOpen(false)
+                }}
+              />
+            )}
             <button
               className="admin-profile"
               aria-label="Open administrator profile menu"
@@ -143,7 +164,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 />
               ) : (
                 <span>
-                  {String(profileName || (workspaceRole === "STAFF" ? "Staff" : "Admin"))
+                  {accountDisplayName
                     .split(/\s+/)
                     .map((part) => part[0])
                     .join("")
@@ -155,7 +176,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             {profileMenuOpen && (
               <div className="admin-profile-menu">
                 <div className="admin-profile-details">
-                  <strong>{profileName}</strong>
+                  <strong>{accountDisplayName}</strong>
                   <span>{workspaceRole === "STAFF" ? "Staff account" : "Administrator account"}</span>
                   {profileEmail && <small>{profileEmail}</small>}
                 </div>
@@ -224,6 +245,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
           <CategoriesSection d={d} />
         ) : section === "Payments" ? (
           <PaymentsSection d={d} />
+        ) : section === "Payment Support" && workspaceRole === "ADMIN" ? (
+          <PaymentSupportSection d={d} />
         ) : section === "Reviews" ? (
           <ReviewsSection d={d} />
         ) : section === "Customer Management" || section === "Customers" ? (

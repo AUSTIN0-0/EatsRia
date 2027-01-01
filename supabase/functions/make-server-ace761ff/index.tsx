@@ -315,6 +315,7 @@ if (!relationalBackendEnabled) {
   registerKvOrderWorkflowRoutes(app, {
     adminClient,
     get: kv.get,
+    getByPrefix: kv.getByPrefix,
     set: kv.set,
     sha256,
     requireUser,
@@ -656,32 +657,6 @@ app.post(`${PREFIX}/orders`, async (c) => {
     )
   ) {
     return c.json({ error: "Select a valid order status." }, 400);
-  }
-  if (Object.hasOwn(data, "status") && String(data.status) !== String(existing.status)) {
-    const nextStatus = String(data.status);
-    if (!(ALLOWED_ORDER_TRANSITIONS[String(existing.status)] || []).includes(nextStatus)) {
-      return c.json({
-        error: `Order status cannot move from ${existing.status} to ${nextStatus}.`,
-      }, 409);
-    }
-    if (
-      nextStatus === "OUT FOR DELIVERY" &&
-      existing.fulfillment !== "Delivery"
-    ) {
-      return c.json({ error: "Only delivery orders can be marked out for delivery." }, 409);
-    }
-    if (
-      ["OUT FOR DELIVERY", "COMPLETED"].includes(nextStatus) &&
-      existing.paymentMethod !== "COD/COP" &&
-      Number(existing.remainingBalance || 0) > 0
-    ) {
-      return c.json({
-        error: "Verify the remaining balance before sending or completing this order.",
-      }, 409);
-    }
-    if ((Array.isArray(existing.messages) ? existing.messages : []).length >= MAX_ORDER_MESSAGES) {
-      return c.json({ error: "This order message history is full." }, 409);
-    }
   }
   if (
     auth.profile.role === "ADMIN" &&
@@ -1030,6 +1005,9 @@ app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
       "SYSTEM",
       "EATS Ria",
       "Your cash-on-delivery order was approved and confirmed.",
+      "",
+      "",
+      ["CUSTOMER"],
     ));
     await kv.set(key, order);
     return c.json({ order: orderResponse(order) });
@@ -1038,20 +1016,21 @@ app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
     return c.json({ error: "A payment receipt must exist before downpayment approval." }, 409);
   }
   const amount = Number(data.verifiedDownpaymentAmount);
-  const required = Math.ceil(total * 10) / 100;
-  if (!Number.isFinite(amount) || amount < required || amount > total) {
+  if (!Number.isFinite(amount) || amount < 0.01) {
     return c.json(
-      { error: `Verified downpayment must be between ₱${required.toLocaleString()} and ₱${total.toLocaleString()}.` },
+      { error: "Verified payment must be at least ₱0.01." },
       400,
     );
   }
   const remainingBalance = Math.max(0, total - amount);
+  const overpayment = Math.max(0, amount - total);
   const order = appendOrderActivity({
     ...existing,
     status: "ORDER CONFIRMED",
     paymentStatus: remainingBalance === 0 ? "PAID" : "DOWNPAYMENT VERIFIED",
-    requiredDownpayment: required,
+    requiredDownpayment: 0,
     verifiedDownpayment: amount,
+    overpayment,
     remainingBalance,
     balancePaymentStatus: remainingBalance === 0 ? "PAID" : "DUE",
     approvedAt: now,
@@ -1059,8 +1038,13 @@ app.post(`${PREFIX}/admin/orders/:userId/:orderId/confirm`, async (c) => {
     "SYSTEM",
     "EATS Ria",
     remainingBalance === 0
-      ? `Staff verified payment of ₱${amount.toLocaleString()}. Your order is fully paid and confirmed.`
-      : `Staff verified your downpayment of ₱${amount.toLocaleString()}. The remaining balance of ₱${remainingBalance.toLocaleString()} is ready to pay in order tracking.`,
+      ? overpayment > 0
+        ? `Staff verified payment of ₱${amount.toLocaleString()}. Your order is fully paid and confirmed. Overpayment recorded: ₱${overpayment.toLocaleString()}.`
+        : `Staff verified payment of ₱${amount.toLocaleString()}. Your order is fully paid and confirmed.`
+      : `Staff verified your partial downpayment of ₱${amount.toLocaleString()}. Remaining balance: ₱${remainingBalance.toLocaleString()}. Pay it using your order's original payment method in Order Tracking before delivery.`,
+    "",
+    "",
+    ["CUSTOMER"],
   ));
   await kv.set(key, order);
   return c.json({ order: orderResponse(order) });
@@ -1267,7 +1251,7 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     if (message) {
       order = appendOrderActivity(
         order,
-        createOrderActivity("SYSTEM", "EATS Ria", message),
+        createOrderActivity("SYSTEM", "EATS Ria", message, "", "", ["CUSTOMER"]),
       );
     }
   }

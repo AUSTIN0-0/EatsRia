@@ -62,6 +62,7 @@ export function useAdminDashboard({
     orders: "Orders",
     "order-status": "Order Status",
     customers: "Customer Management",
+    "payment-support": "Payment Support",
     reviews: "Reviews",
     payments: "Payments",
     settings: "System Administrator",
@@ -392,6 +393,7 @@ export function useAdminDashboard({
     : [
         ["", [["Business and Sales Analytics", "chart"]]],
         ["", [["Customer Management", "user"]]],
+      ["PAYMENT & CUSTOMER SUPPORT", [["Payment Support", "message"]]],
         ["", [["System Administrator", "user"]]],
       ]
   const adminSections = adminGroups.flatMap(([, items]) => items)
@@ -652,17 +654,15 @@ export function useAdminDashboard({
       return
     }
     if (!order.userId || !isAwaitingApproval(order) || updatingOrderId) return
-    const needed = Math.ceil(order.total * 10) / 100
     const amount = order.paymentMethod === "COD/COP" ? 0 : Number(verifiedDepositInput)
     if (
       order.paymentMethod !== "COD/COP" &&
       (!verifiedDepositInput.trim() ||
         !Number.isFinite(amount) ||
-        amount < needed ||
-        amount > order.total)
+        amount < 0.01)
     ) {
       setAdminOrderError(
-        `Enter the downpayment actually verified (minimum ₱${needed.toLocaleString()}).`,
+        "Enter the verified amount received (at least ₱0.01).",
       )
       return
     }
@@ -683,6 +683,34 @@ export function useAdminDashboard({
       setVerifiedDepositInput("")
     } catch (error) {
       setAdminOrderError(error instanceof Error ? error.message : "Admin confirmation failed.")
+    } finally {
+      setUpdatingOrderId(null)
+    }
+  }
+  const confirmCodCollection = async (order: Order) => {
+    if (order.isHistorical) {
+      setAdminOrderError("Historical orders are read-only.")
+      return
+    }
+    if (!order.userId) {
+      setAdminOrderError("The persisted order could not be identified.")
+      return
+    }
+    if (updatingOrderId) return
+    setUpdatingOrderId(order.id)
+    setAdminOrderError("")
+    try {
+      const result = await apiRequest<{ order: Order }>(
+        `/admin/orders/${encodeURIComponent(order.userId)}/${encodeURIComponent(order.id)}/confirm-cod-payment`,
+        { method: "POST" },
+      )
+      setOrders((current) => current.map((entry) => (entry.id === order.id ? result.order : entry)))
+      setOrderDraft(result.order)
+      setAdminNotice(`COD/COP cash payment confirmed for order ${order.id}.`)
+    } catch (error) {
+      setAdminOrderError(
+        error instanceof Error ? error.message : "COD/COP cash payment could not be confirmed.",
+      )
     } finally {
       setUpdatingOrderId(null)
     }
@@ -1355,6 +1383,7 @@ export function useAdminDashboard({
     completeOrder,
     completedOrders,
     completingOrderId,
+    confirmCodCollection,
     confirmPendingOrder,
     createManualOrder,
     createProduct,

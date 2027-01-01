@@ -20,6 +20,7 @@ import {
   FlavorImages,
   IngredientAvailability,
   Order,
+  OrderNotification,
   Page,
   Product,
   ProfileSection,
@@ -750,7 +751,9 @@ export default function App() {
       <TrackingPage
         orders={customerOrders}
         activeOrderId={activeOrderId}
+        customerAuthenticated={customerAuthenticated}
         requestCancel={setCancelTarget}
+        onActiveOrderHandled={() => setActiveOrderId(null)}
       />
     ),
     account: (
@@ -877,6 +880,10 @@ export default function App() {
         cartPulse={cartPulse}
         customerAuthenticated={customerAuthenticated}
         profileName={profile.fullName}
+        onOpenOrder={(notification) => {
+          setActiveOrderId(notification.orderId)
+          setPage("track")
+        }}
         openProfileSection={(section) => {
           setProfileSection(section)
           setPage("account")
