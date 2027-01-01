@@ -727,10 +727,19 @@ app.post(`${PREFIX}/orders`, async (c) => {
       referenceImagePath,
     });
   }
+  const orderType = data.orderType === "RUSH" ? "RUSH" : "REGULAR";
+  if (
+    data.orderType !== undefined &&
+    data.orderType !== "REGULAR" &&
+    data.orderType !== "RUSH"
+  ) {
+    return c.json({ error: "Select a valid order type." }, 400);
+  }
+  const rushFee = orderType === "RUSH" ? 500 : 0;
   const validatedTotal = validatedItems.reduce(
     (sum, item) => sum + item.price * item.quantity,
     0,
-  );
+  ) + rushFee;
   let ownerId = auth.user.id;
   if (auth.profile.role === "ADMIN") {
     if (data.customerId) ownerId = String(data.customerId);
@@ -794,6 +803,8 @@ app.post(`${PREFIX}/orders`, async (c) => {
     ...orderData,
     items: validatedItems,
     total: validatedTotal,
+    orderType,
+    rushFee,
     id,
     userId: ownerId,
     paymentMethod,
@@ -1124,7 +1135,11 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     String(data.status) !== String(existing.status)
   ) {
     const nextStatus = String(data.status);
+    const refundApprovedCompletion =
+      nextStatus === "COMPLETED" &&
+      existing.refundRequest?.status === "APPROVED";
     if (
+      !refundApprovedCompletion &&
       !(ALLOWED_ORDER_TRANSITIONS[String(existing.status)] || []).includes(
         nextStatus,
       )
@@ -1140,6 +1155,7 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     }
     if (
       nextStatus === "COMPLETED" &&
+      !refundApprovedCompletion &&
       existing.fulfillment === "Delivery" &&
       existing.status !== "OUT FOR DELIVERY"
     ) {
@@ -1159,6 +1175,7 @@ app.patch(`${PREFIX}/admin/orders/:userId/:orderId`, async (c) => {
     );
     if (
       ["OUT FOR DELIVERY", "COMPLETED"].includes(nextStatus) &&
+      !refundApprovedCompletion &&
       existing.paymentMethod !== "COD/COP" &&
       (remainingBalance > 0 || existing.paymentStatus !== "PAID")
     ) {

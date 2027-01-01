@@ -166,8 +166,6 @@ export function Checkout({
     }
   }, [])
   const itemsSubtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  // Disabled until Testing backend deployed AND rush API regression passes.
-  const rushCheckoutReady = import.meta.env.VITE_EATS_RIA_RUSH_CHECKOUT_TESTING === "true"
   const rushFee = orderSpeed === "rush" ? 500 : 0
   const total = itemsSubtotal + rushFee
   const minOrderDate = (days: number) =>
@@ -228,10 +226,6 @@ export function Checkout({
     if (!validSchedule) {
       setSubmitError("Please select a date within the allowed booking period.")
       setStep(2)
-      return
-    }
-    if (orderSpeed === "rush" && !rushCheckoutReady) {
-      setSubmitError("Rush checkout is disabled until the Testing backend and fee checks pass.")
       return
     }
     if (data.paymentMethod === "COD/COP" && !codAvailable) {
@@ -810,7 +804,6 @@ export function Checkout({
               disabled={
                 !canContinue ||
                 submitting ||
-                (orderSpeed === "rush" && step === 4 && !rushCheckoutReady) ||
                 (guest && step === 4 && !guestSubmissionEnabled)
               }
               onClick={() => (step < 4 ? setStep(step + 1) : void submitOrder())}
@@ -819,9 +812,7 @@ export function Checkout({
                 ? "Continue"
                 : submitting
                   ? "Saving order…"
-                  : orderSpeed === "rush" && !rushCheckoutReady
-                    ? "Rush checkout pending Testing verification"
-                    : guest && !guestSubmissionEnabled
+                  : guest && !guestSubmissionEnabled
                       ? "Guest submission pending testing"
                       : submitError
                         ? "Retry place order"

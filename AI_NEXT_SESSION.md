@@ -1,5 +1,12 @@
 # EATS Ria Next-Session Handoff
 
+## Latest Session — 2027-01-02 (Session 77)
+
+- Signed-in Rush checkout now uses server-calculated ₱500 Rush fee; the frontend Testing flag gate was removed.
+- Approved-refund orders keep their current status until Staff selects Completed; Staff status control offers only Completed. The server allows direct completion only for APPROVED refunds.
+- Typecheck/build/diff checks passed. Deployed `make-server-ace761ff` v45 after explicit approval; health returned HTTP 200.
+- Live authenticated Rush submission and approved-refund completion remain untested. No real order/payment/refund was changed.
+
 ## Latest Session — 2027-01-01 (Session 76)
 
 - Notification cards now override the shared header circular-button shape, keeping a 10px card radius with no transform or box shadow. Hover/focus uses the card pink background and inset rose focus outline.

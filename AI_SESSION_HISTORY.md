@@ -1,5 +1,25 @@
 # EATS Ria AI Session History
 
+## Session 77 — 2027-01-02
+
+### Main Objective
+
+Fix signed-in Rush checkout and approved-refund completion behavior.
+
+### Changes
+
+- Removed the frontend Testing flag gate from signed-in Rush checkout.
+- Added server validation for REGULAR/RUSH and a server-calculated ₱500 Rush fee. The server now stores order type and Rush fee.
+- After Admin approves a refund, Staff/Admin Orders status control shows Completed as the only available action. The order status remains unchanged until Staff selects Completed.
+- Allowed direct completion from any current status only when the refund request is APPROVED. Normal sequential transitions and payment gates remain unchanged.
+- Updated project context, current state, and next-session handoff notes.
+
+### Verification
+
+- `npm run typecheck`, `npm run build`, and `git diff --check` passed. A targeted Edge Function parser check confirmed server Rush fee calculation and approved-refund completion bypass.
+- Deployed `make-server-ace761ff` after explicit approval. Supabase lists it ACTIVE at v45; authenticated health returned HTTP 200.
+- Live authenticated Rush submission and approved-refund direct completion remain untested. No real order/payment/refund was changed.
+
 ## Session 76 — 2027-01-01
 
 ### Main Objective

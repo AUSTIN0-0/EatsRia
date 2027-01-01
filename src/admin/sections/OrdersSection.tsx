@@ -112,7 +112,11 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
   const orderEndpoint = selectedOrder?.userId
     ? `/admin/orders/${encodeURIComponent(selectedOrder.userId)}/${encodeURIComponent(selectedOrder.id)}`
     : ""
-  const statusAction = selectedOrder?.status === "ORDER CONFIRMED"
+  const refundApproved =
+    selectedOrder?.refundRequest?.status === "APPROVED"
+  const statusAction = refundApproved && selectedOrder?.status !== "COMPLETED"
+    ? { status: "COMPLETED" as const, label: "Completed" }
+    : selectedOrder?.status === "ORDER CONFIRMED"
     ? { status: "PREPARING" as const, label: "Preparing" }
     : selectedOrder?.status === "PREPARING"
       ? {
@@ -618,7 +622,7 @@ export function OrdersSection({ d }: { d: AdminCtx }) {
                           Current: {selectedOrder.status}
                         </option>
                         <option value={statusAction.status}>
-                          Next: {statusAction.label}
+                          {refundApproved ? "Completed" : `Next: ${statusAction.label}`}
                         </option>
                       </select>
                     </label>
